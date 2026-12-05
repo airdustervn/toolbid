@@ -60,9 +60,9 @@ $Venv = Join-Path $Dest 'venv'
 if (-not (Test-Path (Join-Path $Venv 'Scripts\python.exe'))) { & $Py -m venv $Venv; if ($LASTEXITCODE) { Loi "Khong tao duoc moi truong Python." } }
 $VPy = Join-Path $Venv 'Scripts\python.exe'
 & $VPy -m pip install --disable-pip-version-check -q --upgrade pip | Out-Null
-& $VPy -m pip install --disable-pip-version-check -q "playwright==$PlaywrightVersion" "cryptography>=42"
+& $VPy -m pip install --disable-pip-version-check -q "playwright==$PlaywrightVersion" "cryptography>=42" "openpyxl>=3.1"
 if ($LASTEXITCODE) { Loi "Khong cai duoc Playwright. Kiem tra ket noi Internet roi chay lai." }
-& $VPy -c "import playwright.sync_api, cryptography; print('  Playwright OK')"
+& $VPy -c "import playwright.sync_api, cryptography, openpyxl; print('  Playwright OK')"
 
 # 5. Lối tắt
 Buoc 5 "Tao bieu tuong ngoai man hinh va menu Start"

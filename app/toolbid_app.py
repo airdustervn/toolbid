@@ -32,8 +32,10 @@ from pathlib import Path
 from engine import Rules, Snapshot, State, quyet_dinh
 from bot import ManHinhMuaSamCong
 from license import License
+import phan_tich_gia as PTG
+import base64
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -70,6 +72,8 @@ def ghi_json(name, obj):
 
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
+SETTINGS.setdefault("bat_buoc_phan_tich", True)
+(DATA / "phan_tich").mkdir(exist_ok=True)
 HISTORY = doc_json("lich_su.json", [])
 
 LOCK = threading.Lock()
@@ -80,6 +84,8 @@ STATE = {
     "act": "", "why": "", "dot": "xam",
     "log": [], "result": None, "n_bid": 0, "n_vuot": 0,
     "checks": {}, "error": "",
+    "phan_tich": None,      # kết quả đọc file Excel phân tích giá
+    "lai": None,            # lãi dự kiến tại giá của bạn (khi bot chạy)
 }
 
 
@@ -220,7 +226,27 @@ class BrowserWorker(threading.Thread):
         if info["nhieu_lo"]:
             cap_nhat(error="Gói chia nhiều lô: bản này chưa hỗ trợ. Hãy chào giá tay.")
             return
-        r = Rules(gia_san=int(rules["gia_san"]), so_buoc_giam=int(rules.get("so_buoc_giam", 1)),
+        pt = STATE.get("phan_tich")
+        gia_san = int(rules.get("gia_san") or 0)
+        if pt:
+            if pt.get("ma") and info["ma"] and pt["ma"].strip().upper() != info["ma"].strip().upper():
+                cap_nhat(error=f"File phân tích giá là của gói {pt['ma']}, nhưng tab Chào giá đang mở gói {info['ma']}.")
+                return
+            if pt["gia_san_co_lai"] > snap.gia_tran:
+                v = lambda n: f"{n:,}".replace(",", ".")
+                cap_nhat(error=f"Giá thấp nhất còn lãi ({v(pt['gia_san_co_lai'])} đ) cao hơn giá trần ({v(snap.gia_tran)} đ): "
+                               "gói này không có lãi, bot không chạy.")
+                return
+            if gia_san < pt["gia_san_co_lai"]:
+                gia_san = pt["gia_san_co_lai"]
+                rules = dict(rules, gia_san=gia_san)
+        elif SETTINGS.get("bat_buoc_phan_tich") and not DEMO:
+            cap_nhat(error="Cần tải file Excel phân tích giá trước khi bật bot (Cài đặt › có thể tắt yêu cầu này).")
+            return
+        if gia_san <= 0:
+            cap_nhat(error="Chưa có giá sàn.")
+            return
+        r = Rules(gia_san=gia_san, so_buoc_giam=int(rules.get("so_buoc_giam", 1)),
                   bat_dau_truoc_ket_thuc_giay=int(rules.get("bat_dau_truoc_ket_thuc_giay", 0)),
                   chot_cuoi_giay=int(rules.get("chot_cuoi_giay", 5)),
                   so_lan_bid_toi_da=int(rules.get("so_lan_bid_toi_da", 100)),
@@ -239,7 +265,12 @@ class BrowserWorker(threading.Thread):
                  n_vuot=0, dot="xanh", act="Bắt đầu theo dõi", why="", detected=info,
                  phien={"ma": info["ma"], "tieu_de": info["tieu_de"], "gia_tran": snap.gia_tran,
                         "buoc_gia": snap.buoc_gia, "bat_dau": datetime.now().isoformat(timespec="seconds"),
-                        "nhat_ky": str(self.csv.name)})
+                        "nhat_ky": str(self.csv.name),
+                        "phan_tich": ({k: pt[k] for k in ("ma", "vat", "lai_toi_thieu", "gia_von", "chi_phi_tien",
+                                                          "chi_phi_pt", "gia_san_co_lai", "gia_hoa_von")} if pt else None)})
+        if pt:
+            ghi_log("Phân tích giá", f"giá thấp nhất còn lãi {pt['gia_san_co_lai']:,} đ (lãi tối thiểu "
+                    f"{pt['lai_toi_thieu'] * 100:g}%)".replace(",", "."))
         ghi_log("Bắt đầu", f"giá sàn {r.gia_san:,} đ, chế độ {'tự động' if r.che_do == 'tu_dong' else 'đề xuất'}".replace(",", "."))
         canh_bao(f"Bắt đầu phiên {info['ma']}. Giá sàn {r.gia_san:,} đ".replace(",", "."))
 
@@ -251,7 +282,8 @@ class BrowserWorker(threading.Thread):
             phien = dict(STATE.get("phien") or {})
             n_bid, n_vuot = STATE["n_bid"], STATE["n_vuot"]
         kq = dict(phien, ket_thuc=datetime.now().isoformat(timespec="seconds"), hang=hang, gia_cuoi=gia,
-                  gia_san=r.gia_san, n_bid=n_bid, n_vuot=n_vuot, ly_do=ly_do)
+                  gia_san=r.gia_san, n_bid=n_bid, n_vuot=n_vuot, ly_do=ly_do,
+                  lai_du_kien=PTG.lai_tai_gia(phien.get("phan_tich"), gia))
         HISTORY.insert(0, kq)
         ghi_json("lich_su.json", HISTORY[:500])
         if self.csv:
@@ -286,6 +318,9 @@ class BrowserWorker(threading.Thread):
             self.page_mh = mh
         st.loi = 0
         self.last_snap = snap
+        with LOCK:
+            ph = (STATE.get("phien") or {}).get("phan_tich")
+            STATE["lai"] = PTG.lai_tai_gia(ph, snap.gia_cua_toi) if ph else None
         if self.lan_vuot_truoc is not None and snap.thu_hang and snap.thu_hang > 1 and self.lan_vuot_truoc == 1:
             with LOCK:
                 STATE["n_vuot"] += 1
@@ -444,6 +479,9 @@ class Handler(SimpleHTTPRequestHandler):
                 s["settings"] = {k: v for k, v in SETTINGS.items() if k != "telegram"}
                 s["settings"]["telegram_ok"] = bool((SETTINGS.get("telegram") or {}).get("chat_id"))
                 s["license"] = ban_quyen()
+                s["demo"] = DEMO
+                if s.get("phan_tich"):
+                    s["phan_tich"] = dict(s["phan_tich"], hang_muc=s["phan_tich"]["hang_muc"][:50])
                 return self._json(s)
             if self.path == "/api/history":
                 return self._json(HISTORY[:100])
@@ -466,6 +504,26 @@ class Handler(SimpleHTTPRequestHandler):
             if not bq["valid"]:
                 return self._json({"ok": False, "message": bq["message"]})
             WORKER.q.put(("bat_dau", b))
+        elif p == "/api/cost/upload":
+            try:
+                raw = base64.b64decode(str(b.get("data", "")).split(",")[-1])
+                if len(raw) > 5_000_000:
+                    raise PTG.LoiPhanTich("File quá lớn (tối đa 5 MB).")
+                kq = PTG.doc_file(raw)
+            except PTG.LoiPhanTich as e:
+                return self._json({"ok": False, "message": str(e)})
+            except Exception:
+                return self._json({"ok": False, "message": "Không đọc được file. Hãy dùng file mẫu .xlsx của Tool Bid."})
+            ten = re.sub(r"[^\w.\- ]", "_", str(b.get("name") or "phan_tich.xlsx"))[:80]
+            kq["ten_file"] = ten
+            try:
+                (DATA / "phan_tich" / (datetime.now().strftime("%Y%m%d_%H%M%S_") + ten)).write_bytes(raw)
+            except Exception:
+                pass
+            cap_nhat(phan_tich=kq, error="")
+            return self._json({"ok": True, "phan_tich": kq})
+        elif p == "/api/cost/clear":
+            cap_nhat(phan_tich=None)
         elif p == "/api/license/activate":
             ok, msg = LIC.activate(str(b.get("key", "")))
             return self._json({"ok": ok, "message": msg, "license": ban_quyen()})
@@ -477,7 +535,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/mode":
             cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
         elif p == "/api/settings":
-            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done"):
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich"):
                 if k in b:
                     SETTINGS[k] = b[k]
             if "telegram" in b:

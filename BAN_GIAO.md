@@ -1,15 +1,16 @@
-# Tool Bid – bàn giao để làm tiếp (cập nhật 05/12/2026, 19:40)
+# Tool Bid – bàn giao để làm tiếp (cập nhật 05/12/2026, bản 1.2.0)
 
 ## Tool Bid là gì
 Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuyến rút gọn** trên muasamcong và **tự chào giá** theo quy luật (giá sàn, giảm k bước, chạy suốt phiên / X phút cuối, chốt cuối, chế độ Đề xuất). Bán theo **mã bản quyền**.
 
-## Trạng thái hiện tại – bản 1.1.0
+## Trạng thái hiện tại – bản 1.2.0
 | Phần | Tình trạng |
 |---|---|
 | Phần mềm (giao diện 4 màn hình, bot, lịch sử, Telegram) | Xong, đã chạy trọn phiên trên trang giả lập |
 | Đọc màn hình muasamcong | Theo bố cục video hướng dẫn chính thức (nhãn chữ: Thời gian còn lại, Giá thấp nhất hiện tại, Giá trần, Bước giá, Giá của bạn hiện tại, Hạng; thao tác gõ giá → Enter → Chào giá → Đóng). **Chưa chạy trên muasamcong thật** |
 | Bản quyền (kích hoạt, 7 ngày offline, khóa/gia hạn/gỡ máy) | Xong, máy chủ thật đã kiểm thử đủ trường hợp |
 | Trang quản trị bản quyền | Xong (`admin/QuanTri_BanQuyen_ToolBid.html`) |
+| Phân tích giá Excel (giá thấp nhất còn lãi) | Xong (bản 1.2.0). File mẫu `app/ui/mau_phan_tich_gia.xlsx`; công thức trong `app/phan_tich_gia.py`. Mặc định bắt buộc có file trước khi bật bot; bot không bao giờ chào dưới giá còn lãi; chặn khi giá trần không có lãi hoặc file của gói khác. Đã kiểm thử 5 trường hợp trên trang giả lập |
 | Bộ cài .exe | Tự đóng gói bằng GitHub Actions, bản 1.1.0 đã build thành công. **Chưa cài thử trên Windows thật** |
 
 ## Nơi lưu
@@ -44,7 +45,7 @@ Căn cứ: năm 2025 có 6.574 gói chào giá trực tuyến, tổng ~3.958,5 t
 ## Cấu trúc thư mục
 ```
 ToolBid/
-  app/            toolbid_app.py (lõi + máy chủ giao diện 127.0.0.1), engine.py (quy luật), bot.py (đọc/chào giá),
+  app/            phan_tich_gia.py (đọc Excel, tính giá sàn có lãi), toolbid_app.py (lõi + máy chủ giao diện 127.0.0.1), engine.py (quy luật), bot.py (đọc/chào giá),
                   license.py (bản quyền), ui/index.html (giao diện), mock_muasamcong.html + chay_thu.pyw (chạy thử),
                   launcher.py (điểm vào bản .exe, --chay-thu)
   admin/          QuanTri_BanQuyen_ToolBid.html (trang quản trị, KHÔNG gửi khách)
@@ -57,7 +58,7 @@ ToolBid/
 
 ## Chạy thử nhanh trên máy mới (Windows)
 1. Cài Python 3.12 và Google Chrome.
-2. `pip install playwright==1.63.0 "cryptography>=42"`
+2. `pip install playwright==1.63.0 "cryptography>=42" "openpyxl>=3.1"`
 3. Chạy thử không cần bản quyền: `python app/chay_thu.pyw` (bot chỉ chạy trên trang giả lập).
 4. Chạy thật: `python app/toolbid_app.py` → Cài đặt → nhập mã bản quyền.
 
@@ -69,6 +70,10 @@ ToolBid/
 5. Ký số mã (code signing) cho file .exe để bỏ cảnh báo SmartScreen.
 6. Điều khoản sử dụng, hóa đơn khi bán.
 7. Chốt bảng giá, cập nhật các gói trên máy chủ bản quyền; gọi hỏi giá Anovatech (0968 326 427) và BidWinner.
+
+## Công thức giá thấp nhất còn lãi
+C = Σ khối lượng × đơn giá vốn (chưa VAT); O = chi phí khác bằng tiền; p = chi phí khác theo % giá chào chưa VAT; m = lãi tối thiểu % trên giá chào chưa VAT.
+Giá sàn có lãi = (C + O) / (1 − p − m) × (1 + VAT), làm tròn lên 1.000 đ. Giá sàn hiệu lực = max(giá nhập tay, giá sàn có lãi).
 
 ## Lưu ý pháp lý / vận hành
 - Bot không lưu mật khẩu, không lưu mã PIN chứng thư; đăng nhập và ký số đơn dự thầu do người dùng tự làm.
