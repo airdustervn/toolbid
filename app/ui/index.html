@@ -15,7 +15,7 @@ header{background:#111;color:#fff;display:flex;flex-wrap:wrap;align-items:center
 nav{display:flex;gap:4px;flex-wrap:wrap}
 nav a{color:#bdbdbd;padding:18px 14px;border-bottom:4px solid transparent}
 nav a.on{color:#fff;border-color:#e4002b;font-weight:700}
-.hstate{margin-left:auto;display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.hstate{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
 .dot{width:10px;height:10px;border-radius:50%;background:#888;display:inline-block;flex:none}
 .dot.xanh{background:#3ccf6e}.dot.do{background:#e4002b}.dot.cam{background:#f0a020}
 .screen{display:none}.screen.on{display:block}
@@ -72,7 +72,8 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
 <header>
   <div class="logo">Tool<b>Bid</b></div>
   <nav aria-label="Mục chính"><a href="#prep" data-s="prep">Phiên chào giá</a><a href="#history" data-s="history">Lịch sử</a><a href="#setup" data-s="setup">Cài đặt</a></nav>
-  <div class="hstate"><span class="dot" id="hDot"></span><span id="hText">Chưa chạy</span>
+  <a href="#setup" id="licChip" style="margin-left:auto;font-size:13px;color:#bdbdbd"></a>
+  <div class="hstate" style="margin-left:18px"><span class="dot" id="hDot"></span><span id="hText">Chưa chạy</span>
     <button type="button" id="quitB" style="margin-left:14px;min-height:36px;padding:0 12px;border:1px solid #555;background:transparent;color:#d6d6d6;cursor:pointer">Thoát</button></div>
 </header>
 <div id="quitBox" style="display:none;position:fixed;inset:0;background:#0007;z-index:9"><div style="background:#fff;max-width:420px;margin:18vh auto 0;padding:22px">
@@ -85,18 +86,20 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <aside>
     <div class="logo" style="font-size:28px;margin-bottom:8px">Tool<b>Bid</b></div>
     <div style="color:#d6d6d6;margin-bottom:14px">Cài đặt lần đầu, khoảng 3 phút.</div>
-    <button type="button" data-p="1">1&nbsp;&nbsp; Thông tin doanh nghiệp</button>
+    <button type="button" data-p="1">1&nbsp;&nbsp; Bản quyền</button>
     <button type="button" data-p="2">2&nbsp;&nbsp; Kiểm tra máy</button>
     <button type="button" data-p="3">3&nbsp;&nbsp; Cảnh báo điện thoại</button>
     <div style="margin-top:auto;font-size:12px;color:#9a9a9a" id="ver"></div>
   </aside>
   <main>
     <div class="pane" id="p1">
-      <h1>Thông tin doanh nghiệp</h1>
-      <div class="mut">Tên hiển thị trên báo cáo phiên. Mã bản quyền nhập nếu được cấp.</div>
-      <label class="f">Tên doanh nghiệp<input class="t" id="cty" style="text-align:left"></label>
-      <label class="f">Mã bản quyền (nếu có)<input class="t" id="key" style="text-align:left;letter-spacing:1px" placeholder="TB-XXXX-XXXX-XXXX"></label>
-      <button type="button" class="btn red" style="align-self:flex-start" id="go2">Tiếp tục</button>
+      <h1>Kích hoạt bản quyền</h1>
+      <div class="mut">Nhập mã bản quyền nhà cung cấp gửi cho doanh nghiệp. Máy cần có Internet khi kích hoạt.</div>
+      <div class="card" id="licBox"></div>
+      <label class="f">Mã bản quyền<input class="t" id="key" style="text-align:left;letter-spacing:2px;font-size:20px;min-height:52px;text-transform:uppercase" placeholder="TB-XXXX-XXXX-XXXX" autocomplete="off"></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn red" id="actB">Kích hoạt</button><button type="button" class="btn" id="refB">Kiểm tra lại với máy chủ</button><span class="small" id="actMsg"></span></div>
+      <label class="f">Tên doanh nghiệp (hiện trên báo cáo phiên)<input class="t" id="cty" style="text-align:left"></label>
+      <button type="button" class="btn" style="align-self:flex-start" id="go2">Tiếp tục</button>
     </div>
     <div class="pane" id="p2">
       <h1>Kiểm tra máy</h1>
@@ -204,7 +207,8 @@ function route() {
   document.querySelectorAll('.screen').forEach(x => x.classList.toggle('on', x.id === 's-' + s));
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.s === (s === 'run' ? 'prep' : s)));
   if (s === 'history') loadHistory();
-  if (s === 'setup') loadChecks();
+  if (s === 'setup') { if (route.last !== 'setup') pane(1); loadChecks(); }
+  route.last = s;
 }
 addEventListener('hashchange', route);
 
@@ -212,7 +216,20 @@ addEventListener('hashchange', route);
 function pane(n) { document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p' + n));
   document.querySelectorAll('.setup aside button').forEach(b => b.classList.toggle('on', b.dataset.p == n)); }
 document.querySelectorAll('.setup aside button').forEach(b => b.onclick = () => pane(b.dataset.p));
-$('go2').onclick = async () => { await api('settings', {ten_cong_ty: $('cty').value.trim(), ma_ban_quyen: $('key').value.trim()}); pane(2); loadChecks(); };
+$('go2').onclick = async () => { await api('settings', {ten_cong_ty: $('cty').value.trim()}); pane(2); loadChecks(); };
+function renderLic() {
+  const L = S && S.license; if (!L) return;
+  const col = L.valid ? '#11602e' : '#a0001c';
+  $('licBox').innerHTML = L.demo ? '<b>Chế độ chạy thử</b><div class="small mut">Chỉ dùng với trang giả lập, không cần bản quyền.</div>'
+    : L.key ? `<div class="k">Bản quyền trên máy này</div><div style="font-weight:800;font-size:19px">${esc(L.customer)}</div><div class="small">${esc(L.key)} · gói ${esc(L.plan)} · tối đa ${esc(L.max)} máy</div><div style="font-weight:700;color:${col};margin-top:6px">${esc(L.message)}</div>`
+    : `<b style="color:${col}">${esc(L.message)}</b>`;
+  const chip = $('licChip'); chip.textContent = L.demo ? 'Chạy thử' : L.valid ? 'Bản quyền: ' + L.plan + (L.days_left <= 30 ? ` · còn ${L.days_left} ngày` : '') : 'Chưa có bản quyền hợp lệ';
+  chip.style.color = L.valid ? (L.days_left <= 30 ? '#f0a020' : '#bdbdbd') : '#ff3355';
+}
+$('actB').onclick = async () => { $('actB').disabled = true; $('actMsg').textContent = 'Đang kích hoạt…'; $('actMsg').style.color = '';
+  const r = await api('license/activate', {key: $('key').value}); $('actB').disabled = false;
+  $('actMsg').textContent = r.message; $('actMsg').style.color = r.ok ? '#11602e' : '#a0001c'; if (r.ok) { $('key').value = ''; S.license = r.license; renderLic(); } };
+$('refB').onclick = async () => { $('actMsg').textContent = 'Đang kiểm tra…'; const r = await api('license/refresh', {}); S.license = r.license; renderLic(); $('actMsg').textContent = r.license.message; $('actMsg').style.color = r.license.valid ? '#11602e' : '#a0001c'; };
 $('go3').onclick = () => pane(3);
 $('recheck').onclick = loadChecks;
 async function loadChecks() {
@@ -258,15 +275,17 @@ function renderPrep() {
     const n = Math.max(0, Math.floor((d.gia_tran - floor) / d.buoc_gia));
     $('pv').innerHTML = floor > d.gia_tran ? '<b class="r">Giá sàn cao hơn giá trần</b>' : `<span>Giá thấp nhất bot được chào: <b class="r">${f(d.gia_tran - n * d.buoc_gia)} đ</b></span><span>Hạ được tối đa <b>${n} bước</b> (−${(n * d.buoc_gia / d.gia_tran * 100).toFixed(1).replace('.', ',')}%)</span>`;
   } else $('pv').innerHTML = '<span>Nhập giá sàn để xem bot được hạ tới đâu.</span>';
-  const ok = d && floor && floor <= d.gia_tran && !d.nhieu_lo;
+  const lic = S && S.license && S.license.valid;
+  const ok = lic && d && floor && floor <= d.gia_tran && !d.nhieu_lo;
   $('startB').disabled = !ok;
-  $('startHint').textContent = ok ? 'Giá sàn chỉ lưu trên máy này. Trong phiên: để máy bật, có mạng, không đóng cửa sổ muasamcong của Tool Bid.' : !d ? 'Cần mở tab Chào giá trước.' : !floor ? 'Cần nhập giá sàn.' : '';
+  $('startHint').textContent = !lic ? 'Không bật được bot: ' + (S.license ? S.license.message : '') + ' Vào Cài đặt › Bản quyền.' : ok ? 'Giá sàn chỉ lưu trên máy này. Trong phiên: để máy bật, có mạng, không đóng cửa sổ muasamcong của Tool Bid.' : !d ? 'Cần mở tab Chào giá trước.' : !floor ? 'Cần nhập giá sàn.' : '';
 }
 $('startB').onclick = async () => {
   const d = S.detected, winS = Math.max(1, +$('winMin').value || 10) * 60;
-  await api('start', {gia_san: num($('floor').value), che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
+  const res = await api('start', {gia_san: num($('floor').value), che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
     chot_cuoi_giay: Math.max(0, +$('chot').value || 0), so_lan_bid_toi_da: Math.max(1, +$('maxB').value || 100),
     khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0});
+  if (res.ok === false) { $('startHint').textContent = res.message; return; }
   location.hash = '#run';
 };
 
@@ -316,7 +335,8 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('key').value = S.settings.ma_ban_quyen || ''; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; route(); pane(1); }
+    renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';
     $('err').style.display = S.error ? 'block' : 'none'; $('err').textContent = S.error || '';

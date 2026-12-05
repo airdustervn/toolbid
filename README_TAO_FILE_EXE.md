@@ -29,6 +29,11 @@ Dữ liệu người dùng: `%APPDATA%\ToolBid` (cai_dat.json, lich_su.json, nha
 
 ## Chưa có trong bản 1.0
 - Gói chia nhiều lô.
-- Kiểm tra mã bản quyền với máy chủ (ô mã bản quyền hiện chỉ lưu lại, chưa xác thực).
 - Cảnh báo qua Zalo (cần đăng ký Zalo OA), hiện dùng Telegram.
 - Chưa chạy trên muasamcong thật: phiên đầu dùng chế độ Đề xuất.
+
+## Bản quyền (từ bản 1.1)
+- Máy chủ: dự án Supabase `toolbid-license`, hàm `license` (kích hoạt, kiểm tra, quản trị). Bảng `licenses`, `activations`, `audit_log` khóa hoàn toàn với bên ngoài, chỉ hàm máy chủ đọc/ghi.
+- Giấy phép ký Ed25519. Khóa bí mật nằm trong bảng `app_config` trên máy chủ; Tool Bid chỉ chứa khóa công khai (`app/license.py`).
+- Trang quản trị: `admin/QuanTri_BanQuyen_ToolBid.html` (mở bằng Chrome trên máy người bán, đăng nhập bằng mật khẩu quản trị). KHÔNG gửi file này cho khách.
+- Chạy thử (`--chay-thu`) không cần bản quyền nhưng chỉ chạy bot trên trang giả lập.

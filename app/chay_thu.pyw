@@ -14,4 +14,5 @@ os.environ["TOOLBID_URL"] = (here / "mock_muasamcong.html").as_uri() + \
     "?dur=300&tran=260000000&buoc=500000&san_doi_thu=251000000&nhip=3"
 os.environ["TOOLBID_DATA"] = str(pathlib.Path(os.environ.get("APPDATA", pathlib.Path.home())) / "ToolBid-ChayThu")
 os.environ["TOOLBID_PORT"] = "8775"
+os.environ["TOOLBID_DEMO"] = "1"
 runpy.run_path(str(here / "toolbid_app.py"), run_name="__main__")

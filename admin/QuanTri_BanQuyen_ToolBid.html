@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản trị bản quyền Tool Bid</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.45 "Segoe UI",Archivo,system-ui,sans-serif;color:#111;background:#fff}
+button,input,select,textarea{font:inherit;font-size:15px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e4002b;outline-offset:1px}
+header{background:#111;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:0 24px;min-height:60px}
+.logo{font-size:22px;font-weight:800}.logo b{color:#e4002b}
+main{padding:22px 24px;max-width:1400px;margin:0 auto}
+h1{margin:0;font-size:28px;font-weight:800}h2{margin:0 0 10px;font-size:20px;font-weight:800}
+.btn{min-height:40px;padding:0 14px;border:2px solid #111;background:#fff;color:#111;font-weight:700;cursor:pointer}
+.btn.red{background:#e4002b;border-color:#e4002b;color:#fff}.btn.sm{min-height:32px;padding:0 10px;font-size:13px;border-width:1px}
+.btn:disabled{opacity:.4;cursor:wait}
+input,select,textarea{min-height:40px;padding:0 10px;border:1px solid #bbb;background:#fff;width:100%}
+textarea{padding:8px 10px;min-height:60px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:3px solid #111;margin:18px 0 22px}
+.kpi div{padding:10px 12px 0 0}.kpi small{display:block;color:#555;font-size:13px}.kpi b{font-size:28px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;border-bottom:3px solid #111;padding:8px 8px 8px 0;white-space:nowrap}
+td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0;vertical-align:top}
+.key{font-family:Consolas,monospace;font-weight:700;white-space:nowrap}
+.tag{display:inline-block;padding:1px 8px;font-size:12px;font-weight:700}
+.ok{background:#e6f6ec;color:#11602e}.warn{background:#fff1d6;color:#7a4a00}.bad{background:#fde8ea;color:#a0001c}
+.mut{color:#555}.small{font-size:13px}
+.panel{background:#f3f3f3;padding:16px 18px;margin-bottom:22px}
+.row-actions{display:flex;flex-wrap:wrap;gap:6px}
+#login{max-width:420px;margin:12vh auto;padding:0 20px}
+#msg{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;font-weight:700;display:none;z-index:9;max-width:90vw}
+.modal{display:none;position:fixed;inset:0;background:#0007;z-index:8}
+.modal>div{background:#fff;max-width:640px;margin:8vh auto;padding:22px;max-height:84vh;overflow:auto}
+@media(max-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><div class="logo">Tool<b>Bid</b> · Quản trị bản quyền</div><div style="margin-left:auto;display:flex;gap:10px"><button class="btn sm" style="background:transparent;color:#fff;border-color:#555" id="reload" hidden>Tải lại</button><button class="btn sm" style="background:transparent;color:#fff;border-color:#555" id="logout" hidden>Đăng xuất</button></div></header>
+
+<section id="login">
+  <h1>Đăng nhập</h1>
+  <p class="mut">Chỉ người quản trị có mật khẩu mới tạo và quản lý được mã bản quyền.</p>
+  <form id="loginF" style="display:flex;flex-direction:column;gap:12px">
+    <label>Mật khẩu quản trị<input type="password" id="pw" autocomplete="current-password" required></label>
+    <button class="btn red" style="min-height:48px">Đăng nhập</button>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <h1>Mã bản quyền</h1>
+  <div class="kpi" id="kpi"></div>
+
+  <div class="panel">
+    <h2>Tạo mã mới</h2>
+    <form id="createF">
+      <div class="grid">
+        <label>Khách hàng (tên công ty) *<input id="cCus" required></label>
+        <label>Mã số thuế<input id="cTax"></label>
+        <label>Liên hệ (người, SĐT, email)<input id="cCon"></label>
+        <label>Gói<select id="cPlan"></select></label>
+        <label>Số máy<input id="cMax" type="number" min="1" max="100"></label>
+        <label>Thời hạn (ngày)<input id="cDays" type="number" min="1"></label>
+        <label style="grid-column:span 2">Ghi chú (số hóa đơn, giá bán…)<input id="cNote"></label>
+      </div>
+      <button class="btn red" style="margin-top:12px;min-height:46px" id="cBtn">Tạo mã bản quyền</button>
+    </form>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between;margin-bottom:8px">
+    <h2 style="margin:0">Danh sách</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="q" placeholder="Tìm khách, mã, MST…" style="width:240px"><select id="fStatus" style="width:170px"><option value="">Tất cả</option><option value="active">Đang hiệu lực</option><option value="soon">Sắp hết hạn (30 ngày)</option><option value="expired">Đã hết hạn</option><option value="locked">Đã khóa</option></select></div>
+  </div>
+  <div style="overflow-x:auto"><table style="min-width:1000px"><thead><tr><th>Khách hàng</th><th>Mã</th><th>Gói</th><th>Máy</th><th>Hết hạn</th><th>Trạng thái</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+
+<div class="modal" id="detail"><div id="detailBody"></div></div>
+<div id="msg"></div>
+
+<script>
+{
+const API = 'https://vxhxjgiwrjiiexbeobge.supabase.co/functions/v1/license';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const d = s => s ? new Date(s).toLocaleDateString('vi-VN') : '–';
+const dt = s => s ? new Date(s).toLocaleString('vi-VN') : '–';
+let PW = sessionStorage.getItem('tb_admin') || '', DATA = null, PLANS = {};
+function toast(t) { $('msg').textContent = t; $('msg').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => $('msg').style.display = 'none', 3500); }
+async function call(body) {
+  const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'application/json', 'x-admin-password': PW}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({ok: false, message: 'Máy chủ trả lời không hợp lệ'}));
+  if (r.status === 401) { PW = ''; sessionStorage.removeItem('tb_admin'); show(false); }
+  if (!j.ok) throw new Error(j.message || 'Lỗi');
+  return j;
+}
+function show(on) { $('login').hidden = on; $('app').hidden = !on; $('logout').hidden = !on; $('reload').hidden = !on; }
+$('loginF').onsubmit = async e => { e.preventDefault(); PW = $('pw').value; try { await call({action: 'admin_login'}); sessionStorage.setItem('tb_admin', PW); show(true); load(); } catch (err) { toast(err.message); } };
+$('logout').onclick = () => { PW = ''; sessionStorage.removeItem('tb_admin'); show(false); };
+$('reload').onclick = () => load();
+
+function status(l) {
+  const left = (new Date(l.expires_at) - Date.now()) / 864e5;
+  if (l.status === 'locked') return ['locked', 'Đã khóa', 'bad'];
+  if (left < 0) return ['expired', 'Hết hạn', 'bad'];
+  if (left < 30) return ['soon', `Còn ${Math.ceil(left)} ngày`, 'warn'];
+  return ['active', 'Hiệu lực', 'ok'];
+}
+async function load() {
+  try { DATA = await call({action: 'admin_list'}); PLANS = DATA.plans; render(); } catch (e) { toast(e.message); }
+}
+function planSelect(el, cur) { el.innerHTML = Object.entries(PLANS).map(([k, p]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(p.name)} (${p.max} máy, ${p.days} ngày)</option>`).join(''); }
+function render() {
+  if (!$('cPlan').options.length) { planSelect($('cPlan'), 'co_ban'); fillPlan(); }
+  const L = DATA.licenses, A = DATA.activations;
+  const act = id => A.filter(a => a.license_id === id && !a.removed);
+  const st = L.map(status);
+  $('kpi').innerHTML = [['Tổng mã', L.length], ['Đang hiệu lực', st.filter(s => s[0] === 'active' || s[0] === 'soon').length],
+    ['Sắp hết hạn (30 ngày)', st.filter(s => s[0] === 'soon').length], ['Máy đang dùng', A.filter(a => !a.removed).length]]
+    .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+  const q = $('q').value.trim().toLowerCase(), fs = $('fStatus').value;
+  $('rows').innerHTML = L.map((l, i) => [l, st[i]]).filter(([l, s]) => (!fs || s[0] === fs || (fs === 'active' && s[0] === 'soon')) &&
+    (!q || [l.customer, l.license_key, l.tax_code, l.contact, l.note].join(' ').toLowerCase().includes(q))).map(([l, s]) => `
+    <tr><td><b>${esc(l.customer)}</b><div class="small mut">${esc([l.tax_code && 'MST ' + l.tax_code, l.contact].filter(Boolean).join(' · '))}</div></td>
+    <td class="key">${esc(l.license_key)} <button class="btn sm" data-copy="${esc(l.license_key)}">Chép</button></td>
+    <td>${esc(PLANS[l.plan]?.name || l.plan)}</td><td>${act(l.id).length}/${l.max_machines}</td><td>${d(l.expires_at)}</td>
+    <td><span class="tag ${s[2]}">${s[1]}</span></td>
+    <td><div class="row-actions"><button class="btn sm" data-open="${l.id}">Chi tiết</button><button class="btn sm" data-ext="${l.id}">+12 tháng</button>
+    <button class="btn sm" data-lock="${l.id}">${l.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button></div></td></tr>`).join('')
+    || '<tr><td colspan="7" class="mut">Chưa có mã nào. Tạo mã đầu tiên ở khung phía trên.</td></tr>';
+}
+$('q').oninput = render; $('fStatus').onchange = render;
+function fillPlan() { const p = PLANS[$('cPlan').value]; $('cMax').value = p.max; $('cDays').value = p.days; }
+$('cPlan').onchange = fillPlan;
+$('createF').onsubmit = async e => {
+  e.preventDefault(); $('cBtn').disabled = true;
+  try {
+    const r = await call({action: 'admin_create', customer: $('cCus').value, tax_code: $('cTax').value, contact: $('cCon').value,
+      plan: $('cPlan').value, max_machines: +$('cMax').value, days: +$('cDays').value, note: $('cNote').value});
+    ['cCus', 'cTax', 'cCon', 'cNote'].forEach(id => $(id).value = '');
+    await load(); openDetail(r.license.id, true);
+  } catch (err) { toast(err.message); }
+  $('cBtn').disabled = false;
+};
+function sendText(l) {
+  return `Kính gửi ${l.customer},\nMã bản quyền Tool Bid của Quý công ty: ${l.license_key}\nGói: ${PLANS[l.plan]?.name || l.plan} · ${l.max_machines} máy · hiệu lực đến ${d(l.expires_at)}.\nCách kích hoạt: mở Tool Bid → Cài đặt → bước 1, nhập mã và bấm "Kích hoạt".\nVui lòng không chia sẻ mã cho đơn vị khác.`;
+}
+function openDetail(id, isNew) {
+  const l = DATA.licenses.find(x => x.id === id), A = DATA.activations.filter(a => a.license_id === id);
+  $('detailBody').innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><h2>${isNew ? 'Đã tạo mã cho ' : ''}${esc(l.customer)}</h2><button class="btn sm" id="dClose">Đóng</button></div>
+    <div class="key" style="font-size:26px;margin:6px 0 12px">${esc(l.license_key)}</div>
+    <label>Tin nhắn gửi khách<textarea id="dTxt" rows="6">${esc(sendText(l))}</textarea></label>
+    <button class="btn sm" style="margin-top:6px" id="dCopyTxt">Chép tin nhắn</button>
+    <h2 style="margin-top:20px">Sửa thông tin</h2>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <label>Khách hàng<input id="eCus" value="${esc(l.customer)}"></label><label>Mã số thuế<input id="eTax" value="${esc(l.tax_code)}"></label>
+      <label>Liên hệ<input id="eCon" value="${esc(l.contact)}"></label><label>Gói<select id="ePlan"></select></label>
+      <label>Số máy<input id="eMax" type="number" min="1" max="100" value="${l.max_machines}"></label><label>Hết hạn<input id="eExp" type="date" value="${l.expires_at.slice(0, 10)}"></label>
+      <label style="grid-column:span 2">Ghi chú<input id="eNote" value="${esc(l.note)}"></label></div>
+    <button class="btn red" style="margin-top:10px" id="eSave">Lưu thay đổi</button>
+    <h2 style="margin-top:22px">Máy đã kích hoạt</h2>
+    <table><thead><tr><th>Tên máy</th><th>Lần đầu</th><th>Lần cuối</th><th>Bản</th><th></th></tr></thead><tbody>${A.map(a => `<tr style="${a.removed ? 'opacity:.45' : ''}"><td>${esc(a.machine_name || a.machine_id.slice(0, 10))}</td><td>${dt(a.first_seen)}</td><td>${dt(a.last_seen)}</td><td>${esc(a.app_version)}</td><td>${a.removed ? 'Đã gỡ' : `<button class="btn sm" data-rm="${a.id}">Gỡ máy</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">Chưa có máy nào kích hoạt.</td></tr>'}</tbody></table>
+    <p class="small mut">Gỡ máy để khách chuyển sang máy mới. Máy bị gỡ sẽ ngừng chạy ở lần kiểm tra kế tiếp (tối đa 1 ngày nếu có mạng, 7 ngày nếu mất mạng).</p>`;
+  planSelect($('ePlan'), l.plan);
+  $('detail').style.display = 'block';
+  $('dClose').onclick = () => $('detail').style.display = 'none';
+  $('dCopyTxt').onclick = () => navigator.clipboard.writeText($('dTxt').value).then(() => toast('Đã chép tin nhắn'), () => toast('Không chép được, hãy bôi đen và chép tay'));
+  $('eSave').onclick = async () => { try { await call({action: 'admin_update', id, fields: {customer: $('eCus').value, tax_code: $('eTax').value, contact: $('eCon').value, plan: $('ePlan').value, max_machines: +$('eMax').value, expires_at: $('eExp').value + 'T23:59:59+07:00', note: $('eNote').value}}); await load(); openDetail(id); toast('Đã lưu'); } catch (e) { toast(e.message); } };
+  $('detailBody').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('Gỡ máy này khỏi mã bản quyền?')) return; try { await call({action: 'admin_remove_machine', activation_id: b.dataset.rm}); await load(); openDetail(id); toast('Đã gỡ máy'); } catch (e) { toast(e.message); } });
+}
+$('detail').onclick = e => { if (e.target === $('detail')) $('detail').style.display = 'none'; };
+$('rows').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.copy) return navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Đã chép mã ' + b.dataset.copy));
+  if (b.dataset.open) return openDetail(b.dataset.open);
+  const id = b.dataset.ext || b.dataset.lock, l = DATA.licenses.find(x => x.id === id);
+  try {
+    if (b.dataset.ext) { if (!confirm(`Gia hạn thêm 12 tháng cho ${l.customer}?`)) return; await call({action: 'admin_update', id, fields: {extend_days: 365}}); toast('Đã gia hạn 12 tháng'); }
+    if (b.dataset.lock) { const lock = l.status !== 'locked'; if (!confirm(`${lock ? 'Khóa' : 'Mở khóa'} mã của ${l.customer}?`)) return; await call({action: 'admin_update', id, fields: {status: lock ? 'locked' : 'active'}}); toast(lock ? 'Đã khóa mã' : 'Đã mở khóa'); }
+    await load();
+  } catch (err) { toast(err.message); }
+};
+if (PW) call({action: 'admin_login'}).then(() => { show(true); load(); }).catch(() => show(false)); else show(false);
+}
+</script>
+</body>
+</html>

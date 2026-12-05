@@ -31,8 +31,9 @@ from pathlib import Path
 
 from engine import Rules, Snapshot, State, quyet_dinh
 from bot import ManHinhMuaSamCong
+from license import License
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -41,6 +42,14 @@ DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "nhat_ky").mkdir(exist_ok=True)
 URL_MSC = os.environ.get("TOOLBID_URL", "https://muasamcong.mof.gov.vn")
 HEADLESS = os.environ.get("TOOLBID_HEADLESS") == "1"
+DEMO = os.environ.get("TOOLBID_DEMO") == "1"   # chạy thử trên trang giả lập: không cần bản quyền
+LIC = License(str(DATA), VERSION)
+
+
+def ban_quyen():
+    if DEMO:
+        return {"valid": True, "state": "chay_thu", "message": "Chế độ chạy thử trên trang giả lập", "demo": True}
+    return LIC.status()
 
 
 # ---------------- lưu trữ ----------------
@@ -196,9 +205,16 @@ class BrowserWorker(threading.Thread):
 
     # --- bot ---
     def _bat_dau(self, rules):
+        bq = ban_quyen()
+        if not bq["valid"]:
+            cap_nhat(error="Không bật được bot: " + bq["message"])
+            return
         mh, snap = self._tim_tab_chao_gia()
         if not mh:
             cap_nhat(error="Chưa thấy tab Chào giá trong cửa sổ muasamcong của Tool Bid.")
+            return
+        if DEMO and not mh.page.url.startswith("file:"):
+            cap_nhat(error="Chế độ chạy thử chỉ dùng với trang giả lập. Mở Tool Bid bình thường để chạy trên muasamcong.")
             return
         info = self._thong_tin_goi(mh, snap)
         if info["nhieu_lo"]:
@@ -427,6 +443,7 @@ class Handler(SimpleHTTPRequestHandler):
                     s = json.loads(json.dumps(STATE))
                 s["settings"] = {k: v for k, v in SETTINGS.items() if k != "telegram"}
                 s["settings"]["telegram_ok"] = bool((SETTINGS.get("telegram") or {}).get("chat_id"))
+                s["license"] = ban_quyen()
                 return self._json(s)
             if self.path == "/api/history":
                 return self._json(HISTORY[:100])
@@ -445,7 +462,16 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/browser/close":
             WORKER.q.put(("dong", None))
         elif p == "/api/start":
+            bq = ban_quyen()
+            if not bq["valid"]:
+                return self._json({"ok": False, "message": bq["message"]})
             WORKER.q.put(("bat_dau", b))
+        elif p == "/api/license/activate":
+            ok, msg = LIC.activate(str(b.get("key", "")))
+            return self._json({"ok": ok, "message": msg, "license": ban_quyen()})
+        elif p == "/api/license/refresh":
+            LIC.refresh()
+            return self._json({"ok": True, "license": ban_quyen()})
         elif p == "/api/stop":
             WORKER.q.put(("dung", None))
         elif p == "/api/mode":
@@ -511,6 +537,8 @@ def main():
     port = cong_trong(pref)
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     WORKER.start()
+    if not DEMO:
+        LIC.start_background(lambda: STATE["running"])
     url = f"http://127.0.0.1:{port}/"
     print(f"Tool Bid {VERSION} đang chạy tại {url}  (đóng cửa sổ này để thoát)")
     if os.environ.get("TOOLBID_NO_UI") != "1":
