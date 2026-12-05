@@ -1,4 +1,4 @@
-# Tool Bid – bàn giao để làm tiếp (cập nhật 05/12/2026)
+# Tool Bid – bàn giao để làm tiếp (cập nhật 05/12/2026, 19:40)
 
 ## Tool Bid là gì
 Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuyến rút gọn** trên muasamcong và **tự chào giá** theo quy luật (giá sàn, giảm k bước, chạy suốt phiên / X phút cuối, chốt cuối, chế độ Đề xuất). Bán theo **mã bản quyền**.
@@ -26,6 +26,20 @@ Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuy�
 - Mô phỏng 200 ván / chiến thuật giá sàn: https://claude.ai/artifact/BPTteBsPNiXi6UxJD9cn7B
 - Xem bot chạy trực tiếp (màn hình giả lập): https://claude.ai/artifact/AB1VfQMWHB5EqpvmWGxoJn
 - Video giới thiệu gửi khách: `marketing/ToolBid_video_gioi_thieu.mp4`
+- So sánh thị trường và đề xuất giá bán: https://claude.ai/artifact/SJAGEhZ2MoWvhA3MA3m8P3
+
+## Đề xuất giá (chưa chốt, chưa VAT)
+| Gói | Máy | Thời hạn | Giá |
+|---|---|---|---|
+| Dùng thử | 1 | 14 ngày | 0 |
+| Tháng | 1 | 1 tháng | 1.500.000 |
+| **Cơ bản (gói chính)** | 1 | 12 tháng | **12.000.000** |
+| Doanh nghiệp | 3 | 12 tháng | 24.000.000 |
+| Thêm máy | +1 | theo gói | 5.000.000/máy/năm |
+| Đại lý / tư vấn đấu thầu | 10, nhiều mã số thuế | 12 tháng | 60–80 triệu |
+| Vĩnh viễn | 1 | dùng mãi, gồm 12 tháng cập nhật | 30.000.000 + 6.000.000/năm phí cập nhật |
+
+Căn cứ: năm 2025 có 6.574 gói chào giá trực tuyến, tổng ~3.958,5 tỷ (bình quân ~600 triệu/gói); DauThau.info VIP1/VIP2 17,5 triệu, VIP3 21 triệu/năm; Anovatech và BidWinner không công bố giá. Máy chủ bản quyền hiện mới có 3 gói (Dùng thử, Cơ bản, Chuyên nghiệp) – khi chốt giá cần thêm gói Tháng, Doanh nghiệp, Đại lý, Vĩnh viễn vào `PLANS` trong `license_server/license/index.ts` và triển khai lại hàm `license`.
 
 ## Cấu trúc thư mục
 ```
@@ -54,6 +68,7 @@ ToolBid/
 4. Cảnh báo qua Zalo OA (hiện dùng Telegram).
 5. Ký số mã (code signing) cho file .exe để bỏ cảnh báo SmartScreen.
 6. Điều khoản sử dụng, hóa đơn khi bán.
+7. Chốt bảng giá, cập nhật các gói trên máy chủ bản quyền; gọi hỏi giá Anovatech (0968 326 427) và BidWinner.
 
 ## Lưu ý pháp lý / vận hành
 - Bot không lưu mật khẩu, không lưu mã PIN chứng thư; đăng nhập và ký số đơn dự thầu do người dùng tự làm.
