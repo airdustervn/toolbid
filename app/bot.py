@@ -1,0 +1,269 @@
+"""Tool Bid – phần mềm tự động chào giá trực tuyến.
+
+Chạy:  python bot.py config.json
+1. Phần mềm mở một cửa sổ Chrome riêng (lưu đăng nhập trong thư mục profile).
+2. Bạn tự đăng nhập muasamcong, mở đúng màn hình phiên chào giá của gói thầu.
+3. Quay lại cửa sổ dòng lệnh, nhấn Enter -> phần mềm bắt đầu theo dõi & tự chào giá.
+"""
+import csv
+import json
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from engine import Rules, Snapshot, State, quyet_dinh
+
+
+# ---------- tiện ích ----------
+def doc_so(text):
+    """'1.234.567 VND' -> 1234567 ; '' / '-' -> None"""
+    if text is None:
+        return None
+    so = re.sub(r"[^\d]", "", text)
+    return int(so) if so else None
+
+
+def doc_thoi_gian_con_lai(text):
+    """'01:02:03' hoặc '02:03' hoặc '125' -> giây"""
+    if not text:
+        return None
+    parts = re.findall(r"\d+", text)
+    if not parts:
+        return None
+    total = 0
+    for p in parts[-3:]:
+        total = total * 60 + int(p)
+    return total
+
+
+def gui_canh_bao(cfg, noi_dung):
+    print(f"   🔔 {noi_dung}")
+    tg = cfg.get("telegram") or {}
+    if tg.get("bot_token") and tg.get("chat_id"):
+        try:
+            data = urllib.parse.urlencode({"chat_id": tg["chat_id"],
+                                           "text": f"[Tool Bid] {noi_dung}"}).encode()
+            urllib.request.urlopen(
+                f"https://api.telegram.org/bot{tg['bot_token']}/sendMessage", data, timeout=5)
+        except Exception as e:  # cảnh báo lỗi không được làm dừng bot
+            print(f"   (không gửi được Telegram: {e})")
+
+
+class GhiLog:
+    def __init__(self, path):
+        self.path = Path(path)
+        moi = not self.path.exists()
+        self.f = self.path.open("a", newline="", encoding="utf-8-sig")
+        self.w = csv.writer(self.f)
+        if moi:
+            self.w.writerow(["thoi_gian", "con_lai_s", "gia_thap_nhat", "gia_cua_toi",
+                             "thu_hang", "hanh_dong", "gia", "ly_do"])
+
+    def ghi(self, s, d):
+        self.w.writerow([datetime.now().isoformat(timespec="milliseconds"),
+                         round(s.con_lai_giay, 1), s.gia_thap_nhat, s.gia_cua_toi,
+                         s.thu_hang, d.hanh_dong, d.gia, d.ly_do])
+        self.f.flush()
+
+
+# ---------- đọc & thao tác trên trang ----------
+class ManHinhPhien:
+    def __init__(self, page, cfg):
+        self.page = page
+        self.sel = cfg["selectors"]
+        self.cfg = cfg
+        ket_thuc = cfg.get("thoi_diem_ket_thuc")  # "2026-12-13 08:00:00" (giờ máy)
+        self.ket_thuc = (datetime.strptime(ket_thuc, "%Y-%m-%d %H:%M:%S").timestamp()
+                         if ket_thuc else None)
+        self.lech_gio = cfg.get("lech_gio_may_chu_giay", 0)
+
+    def _text(self, key):
+        sel = self.sel.get(key)
+        if not sel:
+            return None
+        loc = self.page.locator(sel).first
+        if loc.count() == 0:
+            return None
+        return loc.inner_text(timeout=2000).strip()
+
+    def chup(self):
+        gia_tran = doc_so(self._text("gia_tran")) or self.cfg.get("gia_tran")
+        buoc = doc_so(self._text("buoc_gia")) or self.cfg.get("buoc_gia")
+        if not gia_tran or not buoc:
+            raise RuntimeError("Không đọc được giá trần / bước giá – kiểm tra selectors")
+        if self.ket_thuc:
+            con_lai = self.ket_thuc - (time.time() + self.lech_gio)
+        else:
+            con_lai = doc_thoi_gian_con_lai(self._text("thoi_gian_con_lai"))
+            if con_lai is None:
+                raise RuntimeError("Không đọc được thời gian còn lại – đặt 'thoi_diem_ket_thuc'")
+        return Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
+                        gia_thap_nhat=doc_so(self._text("gia_thap_nhat")),
+                        gia_cua_toi=doc_so(self._text("gia_cua_toi")),
+                        thu_hang=doc_so(self._text("thu_hang")),
+                        con_lai_giay=con_lai)
+
+    def chao_gia(self, gia):
+        o = self.page.locator(self.sel["o_nhap_gia"]).first
+        o.fill("")
+        o.fill(str(gia))
+        self.page.locator(self.sel["nut_chao_gia"]).first.click()
+        xac_nhan = self.sel.get("nut_xac_nhan")
+        if xac_nhan:
+            try:
+                self.page.locator(xac_nhan).first.click(timeout=3000)
+            except Exception:
+                pass  # không có hộp xác nhận thì bỏ qua
+
+
+class ManHinhMuaSamCong:
+    """Đọc màn hình tab 'Chào giá' của muasamcong theo NHÃN CHỮ (không phụ thuộc mã HTML).
+
+    Bố cục thật (theo video hướng dẫn chính thức):
+      Thời gian còn lại: 00 Ngày : 02 Giờ : 20 Phút : 23 Giây
+      [Ô cam]  Giá thấp nhất hiện tại 260.000.000 VND · Cập nhật mới nhất lúc ...
+               Giá trần : 260.000.000 VND | Bước giá : 500.000 VND
+      [Ô xanh] Giá của bạn hiện tại: 255.000.000 VND  (chưa chào: '_ VND') · Hạng 1
+               ô nhập 'Vui lòng chào giá tại đây!' + nút 'Chào giá'
+      Chào giá: gõ giá → Enter (hệ thống kiểm tra đơn giá) → bấm 'Chào giá' → hộp
+      'Chúc mừng bạn đã chào giá thành công!...' → bấm 'Đóng'.
+    Chỉ hỗ trợ gói KHÔNG chia phần (lô). Gói nhiều lô: mỗi lô một khối riêng – bản sau.
+    """
+    MAU = {
+        "gia_thap_nhat": r"Giá thấp nhất hiện tại\s*:?\s*([\d.,]+)\s*VND",
+        "gia_tran": r"Giá trần\s*:?\s*([\d.,]+)\s*VND",
+        "buoc_gia": r"Bước giá\s*:?\s*([\d.,]+)\s*VND",
+        "gia_cua_toi": r"Giá của bạn hiện tại\s*:?\s*([\d.,]+|_)\s*VND",
+        "thu_hang": r"Hạng\s*(\d+)",
+    }
+    MAU_GIO = (r"Thời gian còn lại\s*:?\s*(\d+)\s*Ngày\s*:?\s*(\d+)\s*Giờ\s*:?\s*"
+               r"(\d+)\s*Phút\s*:?\s*(\d+)\s*Giây")
+
+    def __init__(self, page, cfg):
+        self.page = page
+        self.cfg = cfg
+        ket_thuc = cfg.get("thoi_diem_ket_thuc")
+        self.ket_thuc = (datetime.strptime(ket_thuc, "%Y-%m-%d %H:%M:%S").timestamp()
+                         if ket_thuc else None)
+        self.lech_gio = cfg.get("lech_gio_may_chu_giay", 0)
+
+    def _gia(self, text, key):
+        m = re.search(self.MAU[key], text)
+        if not m or m.group(1) == "_":
+            return None
+        return int(re.sub(r",\d+$", "", m.group(1)).replace(".", "").replace(",", ""))
+
+    def chup(self):
+        text = re.sub(r"[ \t ]+", " ", self.page.locator("body").inner_text(timeout=3000))
+        gia_tran, buoc = self._gia(text, "gia_tran"), self._gia(text, "buoc_gia")
+        if not gia_tran or not buoc:
+            raise RuntimeError("Không thấy 'Giá trần' / 'Bước giá' – đang ở đúng tab 'Chào giá' chưa?")
+        if self.ket_thuc:
+            con_lai = self.ket_thuc - (time.time() + self.lech_gio)
+        else:
+            m = re.search(self.MAU_GIO, text)
+            if not m:
+                raise RuntimeError("Không đọc được 'Thời gian còn lại'")
+            d, h, p, s = map(int, m.groups())
+            con_lai = ((d * 24 + h) * 60 + p) * 60 + s
+        m = re.search(self.MAU["thu_hang"], text)
+        gia_toi = self._gia(text, "gia_cua_toi")
+        return Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
+                        gia_thap_nhat=self._gia(text, "gia_thap_nhat"),
+                        gia_cua_toi=gia_toi,
+                        thu_hang=int(m.group(1)) if (m and gia_toi) else None,
+                        con_lai_giay=con_lai)
+
+    def chao_gia(self, gia):
+        o = self.page.get_by_placeholder("Vui lòng chào giá tại đây").first
+        o.fill("")
+        o.fill(str(gia))
+        o.press("Enter")                      # hệ thống kiểm tra đơn giá
+        self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 150))
+        self.page.get_by_role("button", name="Chào giá", exact=True).first.click()
+        thong_bao = self.page.get_by_text("chào giá thành công")
+        try:
+            thong_bao.first.wait_for(timeout=4000)
+        except Exception:
+            raise RuntimeError("Không thấy thông báo 'chào giá thành công' – hệ thống có thể đã từ chối giá")
+        self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=3000)
+
+
+# ---------- vòng lặp chính ----------
+def chay(cfg, cho_nguoi_dung=True):
+    r = Rules(**cfg["rules"])
+    st = State()
+    log = GhiLog(cfg.get("file_log", "toolbid_log.csv"))
+    chu_ky = cfg.get("chu_ky_doc_giay", 1.0)
+    chu_ky_nuoc_rut = cfg.get("chu_ky_nuoc_rut_giay", 0.3)
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            cfg.get("thu_muc_profile", "./chrome-profile"),
+            channel=cfg.get("trinh_duyet", "chrome"),
+            headless=cfg.get("an_trinh_duyet", False))
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        if cfg.get("url"):
+            page.goto(cfg["url"])
+        if cho_nguoi_dung:
+            input("\n>>> Đăng nhập & mở màn hình phiên chào giá, rồi nhấn Enter để bắt đầu...")
+        mh = (ManHinhMuaSamCong(page, cfg) if cfg.get("kieu_man_hinh") == "muasamcong"
+              else ManHinhPhien(page, cfg))
+        gui_canh_bao(cfg, f"Bắt đầu theo dõi. Giá sàn {r.gia_san:,} – chế độ {r.che_do}")
+
+        loi_lien_tiep = 0
+        da_bao_san = False
+        while True:
+            try:
+                s = mh.chup()
+                loi_lien_tiep = 0
+            except Exception as e:
+                loi_lien_tiep += 1
+                print(f"   ! lỗi đọc màn hình: {e}")
+                if loi_lien_tiep == 5:
+                    gui_canh_bao(cfg, "MẤT KẾT NỐI / KHÔNG ĐỌC ĐƯỢC MÀN HÌNH – vào xử lý tay ngay!")
+                time.sleep(chu_ky)
+                continue
+
+            d = quyet_dinh(s, r, st, time.monotonic())
+            log.ghi(s, d)
+            print(f"[{s.con_lai_giay:7.1f}s] thấp nhất={s.gia_thap_nhat} của tôi={s.gia_cua_toi} "
+                  f"hạng={s.thu_hang} -> {d.hanh_dong} {d.gia or ''} ({d.ly_do})")
+
+            if d.hanh_dong == "bid":
+                try:
+                    mh.chao_gia(d.gia)
+                    st.so_lan_da_bid += 1
+                    st.lan_bid_cuoi = time.monotonic()
+                    if cfg.get("bao_moi_lan_bid", True):
+                        gui_canh_bao(cfg, f"Đã chào {d.gia:,} (lần {st.so_lan_da_bid})")
+                except Exception as e:
+                    gui_canh_bao(cfg, f"CHÀO GIÁ LỖI {d.gia:,}: {e}")
+            elif d.hanh_dong == "de_xuat":
+                if not st.log or st.log[-1] != d.gia:
+                    gui_canh_bao(cfg, f"Đề xuất chào {d.gia:,} – {d.ly_do}")
+                    st.log.append(d.gia)
+            elif d.hanh_dong == "dung":
+                if s.con_lai_giay <= 0:
+                    gui_canh_bao(cfg, f"Phiên kết thúc. Hạng {s.thu_hang}, giá của tôi {s.gia_cua_toi}")
+                    break
+                if not da_bao_san:
+                    gui_canh_bao(cfg, f"Dừng giảm giá: {d.ly_do}")
+                    da_bao_san = True
+
+            gan_het = r.chot_cuoi_giay and s.con_lai_giay <= r.chot_cuoi_giay + 10
+            time.sleep(chu_ky_nuoc_rut if gan_het else chu_ky)
+
+        ctx.close()
+    return s
+
+
+if __name__ == "__main__":
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else "config.json"
+    chay(json.loads(Path(cfg_path).read_text(encoding="utf-8")))

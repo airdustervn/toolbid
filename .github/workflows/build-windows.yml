@@ -1,0 +1,35 @@
+# Tạo bộ cài ToolBid_Setup.exe trên máy chủ Windows của GitHub.
+# Cách dùng: đẩy thư mục ToolBid lên một repo GitHub (riêng tư) → tab Actions → "Build Tool Bid" → Run workflow.
+# Xong khoảng 5 phút, tải file ở mục Artifacts của lần chạy.
+name: Build Tool Bid
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Cài thư viện
+        run: python -m pip install playwright==1.63.0 pyinstaller==6.11.1
+      - name: Đóng gói ToolBid.exe
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name ToolBid
+          --icon app/toolbid.ico --paths app
+          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;."
+          --collect-all playwright
+          app/launcher.py
+      - name: Tạo bộ cài
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc build/installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ToolBid_Setup
+          path: dist/ToolBid_Setup_*.exe

@@ -1,0 +1,41 @@
+﻿TOOL BID 1.0 – HƯỚNG DẪN CÀI ĐẶT VÀ SỬ DỤNG
+==========================================
+
+YÊU CẦU MÁY
+- Windows 10 hoặc 11, có Internet.
+- Google Chrome (bộ cài tự cài nếu chưa có).
+- Máy của nhân viên dự thầu, đã có phần mềm ký số của nhà cung cấp chứng thư.
+
+CÀI ĐẶT (làm 1 lần, khoảng 3–5 phút)
+1. Giải nén file zip ra một thư mục bất kỳ (ví dụ Desktop\ToolBid).
+2. Bấm đúp file  CaiDat_ToolBid.bat
+   - Nếu Windows hiện "Windows protected your PC": bấm "More info" → "Run anyway".
+   - Bộ cài tự cài Python và Chrome nếu máy chưa có, rồi tạo biểu tượng "Tool Bid" ngoài màn hình.
+3. Mở Tool Bid, làm 3 bước cài đặt lần đầu: tên doanh nghiệp, kiểm tra máy, Telegram nhận cảnh báo.
+
+LÀM QUEN TRƯỚC (nên làm)
+Menu Start → Tool Bid → "Tool Bid - chạy thử (trang giả lập)".
+Phiên thử 5 phút trên trang giả lập, không vào muasamcong thật. Nhập giá sàn 250.000.000 để thấy bot thắng.
+
+DÙNG CHO PHIÊN THẬT
+1. Mở Tool Bid → bấm "Mở cửa sổ muasamcong". Một cửa sổ Chrome RIÊNG của Tool Bid hiện ra.
+2. Trong cửa sổ đó, bạn tự làm:
+   - Đăng nhập tài khoản nhà thầu.
+   - Bước 1 Đơn dự thầu: tick cam kết, ký số bằng PIN chứng thư.
+   - Bước 2 Xác định trọng số đơn giá dự thầu: nhập và Lưu.
+   - Mở tab "Chào giá".
+3. Tool Bid tự nhận gói thầu (mã TBMT, giá trần, bước giá, thời gian còn lại).
+4. Nhập GIÁ SÀN, chọn chế độ (Tự động / Đề xuất), thời điểm chạy, bấm "Bật bot cho phiên này".
+5. Trong phiên: để máy bật, có mạng, KHÔNG đóng cửa sổ muasamcong của Tool Bid.
+   Điện thoại nhận tin mỗi lần bot chào giá, khi chạm giá sàn hoặc mất màn hình chào giá.
+6. Hết phiên: xem kết quả ở mục "Lịch sử". Kết quả chính thức xem trên muasamcong.
+
+LƯU Ý QUAN TRỌNG
+- Phiên đầu tiên nên chọn chế độ "Đề xuất" để kiểm tra Tool Bid đọc giá đúng, sau đó mới dùng "Tự động".
+- Tool Bid KHÔNG lưu mật khẩu, KHÔNG lưu mã PIN chứng thư. Giá sàn chỉ lưu trên máy này.
+- Bản này chỉ hỗ trợ gói KHÔNG chia lô (phần).
+- Bấm "Dừng khẩn cấp" bất cứ lúc nào để dừng bot và tự chào giá bằng tay.
+- Nhật ký từng phiên (file CSV mở bằng Excel) ở thư mục: %APPDATA%\ToolBid\nhat_ky
+
+GỠ BỎ
+Menu Start → Tool Bid → "Gỡ bỏ Tool Bid". Lịch sử và nhật ký phiên được giữ lại.

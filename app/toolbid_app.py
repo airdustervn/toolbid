@@ -1,0 +1,525 @@
+"""Tool Bid – phần mềm tự động chào giá trực tuyến (bản có giao diện).
+
+Cách chạy:  python toolbid_app.py
+- Mở giao diện Tool Bid trong một cửa sổ riêng (Chrome chế độ ứng dụng).
+- Nút "Hiện cửa sổ muasamcong" mở một cửa sổ Chrome RIÊNG do Tool Bid điều khiển.
+- Người dùng tự đăng nhập, ký số, nhập trọng số, mở tab Chào giá; Tool Bid nhận gói và chạy bot.
+
+Biến môi trường dùng khi thử nghiệm:
+  TOOLBID_URL       trang mở khi bấm "Hiện cửa sổ muasamcong" (mặc định muasamcong)
+  TOOLBID_HEADLESS  =1 chạy trình duyệt ẩn (kiểm thử tự động)
+  TOOLBID_NO_UI     =1 không tự mở cửa sổ giao diện
+  TOOLBID_PORT      cổng máy chủ nội bộ (mặc định 8765)
+  TOOLBID_DATA      thư mục lưu dữ liệu
+"""
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from engine import Rules, Snapshot, State, quyet_dinh
+from bot import ManHinhMuaSamCong
+
+VERSION = "1.0.0"
+BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+UI_DIR = BASE / "ui"
+DATA = Path(os.environ.get("TOOLBID_DATA") or
+            (Path(os.environ.get("APPDATA", Path.home())) / "ToolBid"))
+DATA.mkdir(parents=True, exist_ok=True)
+(DATA / "nhat_ky").mkdir(exist_ok=True)
+URL_MSC = os.environ.get("TOOLBID_URL", "https://muasamcong.mof.gov.vn")
+HEADLESS = os.environ.get("TOOLBID_HEADLESS") == "1"
+
+
+# ---------------- lưu trữ ----------------
+def doc_json(name, default):
+    p = DATA / name
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def ghi_json(name, obj):
+    p = DATA / name
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
+                                     "telegram": {"bot_token": "", "chat_id": ""}})
+HISTORY = doc_json("lich_su.json", [])
+
+LOCK = threading.Lock()
+STATE = {
+    "version": VERSION, "browser": "dong",       # dong | dang_mo | mo
+    "detected": None,                            # thông tin gói đọc từ tab Chào giá
+    "running": False, "mode": "tu_dong", "rules": None,
+    "act": "", "why": "", "dot": "xam",
+    "log": [], "result": None, "n_bid": 0, "n_vuot": 0,
+    "checks": {}, "error": "",
+}
+
+
+def cap_nhat(**kw):
+    with LOCK:
+        STATE.update(kw)
+
+
+def ghi_log(dau, than, do=False):
+    with LOCK:
+        STATE["log"].insert(0, {"t": datetime.now().strftime("%H:%M:%S"), "h": dau, "b": than, "do": do})
+        del STATE["log"][200:]
+
+
+# ---------------- cảnh báo điện thoại ----------------
+def canh_bao(noi_dung):
+    tg = SETTINGS.get("telegram") or {}
+    if not (tg.get("bot_token") and tg.get("chat_id")):
+        return False
+    def _send():
+        for chat in str(tg["chat_id"]).replace(";", ",").split(","):
+            try:
+                data = urllib.parse.urlencode({"chat_id": chat.strip(), "text": "[Tool Bid] " + noi_dung}).encode()
+                urllib.request.urlopen(f"https://api.telegram.org/bot{tg['bot_token']}/sendMessage", data, timeout=6)
+            except Exception:
+                pass
+    threading.Thread(target=_send, daemon=True).start()
+    return True
+
+
+# ---------------- giữ máy không ngủ (Windows) ----------------
+def giu_may_thuc(bat):
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if bat else 0))
+        return True
+    except Exception:
+        return False
+
+
+# ---------------- luồng điều khiển trình duyệt ----------------
+class BrowserWorker(threading.Thread):
+    """Playwright chỉ dùng trong MỘT luồng: mọi lệnh đi qua hàng đợi."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.q = queue.Queue()
+        self.ctx = None
+        self.pw = None
+        self.page = None
+        self.rules = None
+        self.st = None
+        self.csv = None
+        self.bao_san = False
+        self.lan_vuot_truoc = None
+
+    # --- tiện ích ---
+    def _profile(self):
+        return str(DATA / "chrome-profile")
+
+    def _mo(self):
+        from playwright.sync_api import sync_playwright
+        if self.ctx:
+            try:
+                (self.ctx.pages[-1] if self.ctx.pages else self.ctx.new_page()).bring_to_front()
+                return
+            except Exception:
+                self._dong()
+        cap_nhat(browser="dang_mo", error="")
+        if not self.pw:
+            self.pw = sync_playwright().start()
+        try:
+            self.ctx = self.pw.chromium.launch_persistent_context(
+                self._profile(), channel="chrome", headless=HEADLESS, no_viewport=not HEADLESS,
+                args=[] if HEADLESS else ["--start-maximized"])
+        except Exception as e:
+            cap_nhat(browser="dong", error="Không mở được Google Chrome: " + str(e).splitlines()[0])
+            return
+        self.ctx.on("close", lambda *_: setattr(self, "ctx", None))
+        page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        try:
+            page.goto(URL_MSC, timeout=30000)
+        except Exception as e:
+            ghi_log("Không mở được trang", str(e).splitlines()[0], True)
+        cap_nhat(browser="mo")
+
+    def _dong(self):
+        try:
+            if self.ctx:
+                self.ctx.close()
+        except Exception:
+            pass
+        self.ctx = None
+        cap_nhat(browser="dong", detected=None)
+
+    def _tim_tab_chao_gia(self):
+        """Tìm trong các tab của cửa sổ Tool Bid tab đang ở màn hình Chào giá."""
+        if not self.ctx:
+            return None, None
+        for pg in reversed(self.ctx.pages):
+            try:
+                mh = ManHinhMuaSamCong(pg, {})
+                snap = mh.chup()
+                return mh, snap
+            except Exception:
+                continue
+        return None, None
+
+    def _thong_tin_goi(self, mh, snap):
+        try:
+            text = mh.page.locator("body").inner_text(timeout=2000)
+        except Exception:
+            text = ""
+        m = re.search(r"(IB\d{6,14})\s*-\s*([^\n|]+)", text)
+        lo = len(re.findall(r"phần lô", text, re.I)) >= 2
+        return {"ma": m.group(1) if m else "", "tieu_de": m.group(2).strip() if m else "",
+                "gia_tran": snap.gia_tran, "buoc_gia": snap.buoc_gia, "con_lai": snap.con_lai_giay,
+                "gia_thap_nhat": snap.gia_thap_nhat, "gia_cua_toi": snap.gia_cua_toi,
+                "hang": snap.thu_hang, "nhieu_lo": lo, "luc": time.time()}
+
+    # --- bot ---
+    def _bat_dau(self, rules):
+        mh, snap = self._tim_tab_chao_gia()
+        if not mh:
+            cap_nhat(error="Chưa thấy tab Chào giá trong cửa sổ muasamcong của Tool Bid.")
+            return
+        info = self._thong_tin_goi(mh, snap)
+        if info["nhieu_lo"]:
+            cap_nhat(error="Gói chia nhiều lô: bản này chưa hỗ trợ. Hãy chào giá tay.")
+            return
+        r = Rules(gia_san=int(rules["gia_san"]), so_buoc_giam=int(rules.get("so_buoc_giam", 1)),
+                  bat_dau_truoc_ket_thuc_giay=int(rules.get("bat_dau_truoc_ket_thuc_giay", 0)),
+                  chot_cuoi_giay=int(rules.get("chot_cuoi_giay", 5)),
+                  so_lan_bid_toi_da=int(rules.get("so_lan_bid_toi_da", 100)),
+                  khoang_nghi_giay=float(rules.get("khoang_nghi_giay", 1.5)),
+                  che_do=rules.get("che_do", "tu_dong"))
+        if r.gia_san > snap.gia_tran:
+            cap_nhat(error="Giá sàn cao hơn giá trần.")
+            return
+        self.rules, self.st, self.page_mh = r, State(), mh
+        self.bao_san, self.lan_vuot_truoc, self.de_xuat_cuoi, self.last_snap = False, None, None, snap
+        ten = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + (info["ma"] or "phien")
+        self.csv = (DATA / "nhat_ky" / f"{ten}.csv").open("w", encoding="utf-8-sig")
+        self.csv.write("thoi_gian,con_lai_s,gia_thap_nhat,gia_cua_toi,hang,hanh_dong,gia,ly_do\n")
+        giu_may_thuc(True)
+        cap_nhat(running=True, mode=r.che_do, rules=rules, result=None, error="", log=[], n_bid=0,
+                 n_vuot=0, dot="xanh", act="Bắt đầu theo dõi", why="", detected=info,
+                 phien={"ma": info["ma"], "tieu_de": info["tieu_de"], "gia_tran": snap.gia_tran,
+                        "buoc_gia": snap.buoc_gia, "bat_dau": datetime.now().isoformat(timespec="seconds"),
+                        "nhat_ky": str(self.csv.name)})
+        ghi_log("Bắt đầu", f"giá sàn {r.gia_san:,} đ, chế độ {'tự động' if r.che_do == 'tu_dong' else 'đề xuất'}".replace(",", "."))
+        canh_bao(f"Bắt đầu phiên {info['ma']}. Giá sàn {r.gia_san:,} đ".replace(",", "."))
+
+    def _ket_thuc(self, snap, ly_do):
+        r = self.rules
+        hang = snap.thu_hang if snap else None
+        gia = snap.gia_cua_toi if snap else None
+        with LOCK:
+            phien = dict(STATE.get("phien") or {})
+            n_bid, n_vuot = STATE["n_bid"], STATE["n_vuot"]
+        kq = dict(phien, ket_thuc=datetime.now().isoformat(timespec="seconds"), hang=hang, gia_cuoi=gia,
+                  gia_san=r.gia_san, n_bid=n_bid, n_vuot=n_vuot, ly_do=ly_do)
+        HISTORY.insert(0, kq)
+        ghi_json("lich_su.json", HISTORY[:500])
+        if self.csv:
+            self.csv.close()
+            self.csv = None
+        giu_may_thuc(False)
+        self.rules = None
+        msg = (f"Kết thúc phiên {phien.get('ma','')}: hạng {hang or '–'}, giá {gia:,} đ".replace(",", ".")
+               if gia else f"Kết thúc phiên {phien.get('ma','')}: chưa có giá chào")
+        ghi_log("Kết thúc", msg, hang != 1)
+        canh_bao(msg)
+        cap_nhat(running=False, result=kq, act=("Giữ hạng 1 đến hết phiên" if hang == 1 else msg),
+                 dot="xam", why=ly_do)
+
+    def _mot_nhip(self):
+        r, st = self.rules, self.st
+        try:
+            snap = self.page_mh.chup()
+        except Exception as e:
+            mh, snap = self._tim_tab_chao_gia()
+            last = getattr(self, "last_snap", None)
+            if not mh and last and last.con_lai_giay <= 3:
+                self._ket_thuc(last, "Hết thời gian chào giá")
+                return 1.0
+            if not mh:
+                st.loi = getattr(st, "loi", 0) + 1
+                cap_nhat(dot="do", act="Không đọc được màn hình Chào giá", why=str(e).splitlines()[0][:160])
+                if st.loi == 5:
+                    canh_bao("MẤT MÀN HÌNH CHÀO GIÁ – vào xử lý tay ngay!")
+                    ghi_log("Cảnh báo", "không đọc được màn hình 5 lần liên tiếp", True)
+                return 1.0
+            self.page_mh = mh
+        st.loi = 0
+        self.last_snap = snap
+        if self.lan_vuot_truoc is not None and snap.thu_hang and snap.thu_hang > 1 and self.lan_vuot_truoc == 1:
+            with LOCK:
+                STATE["n_vuot"] += 1
+            ghi_log("Bị vượt", f"giá thấp nhất mới {snap.gia_thap_nhat:,} đ".replace(",", "."), True)
+        self.lan_vuot_truoc = snap.thu_hang
+        r.che_do = STATE["mode"]
+        d = quyet_dinh(snap, r, st, time.monotonic())
+        if self.csv:
+            self.csv.write(f"{datetime.now().isoformat(timespec='milliseconds')},{snap.con_lai_giay:.1f},"
+                           f"{snap.gia_thap_nhat or ''},{snap.gia_cua_toi or ''},{snap.thu_hang or ''},"
+                           f"{d.hanh_dong},{d.gia or ''},\"{d.ly_do}\"\n")
+        info = self._thong_tin_goi(self.page_mh, snap) if int(time.time()) % 5 == 0 else None
+        with LOCK:
+            if info:
+                STATE["detected"] = info
+            elif STATE["detected"]:
+                STATE["detected"].update(con_lai=snap.con_lai_giay, gia_thap_nhat=snap.gia_thap_nhat,
+                                         gia_cua_toi=snap.gia_cua_toi, hang=snap.thu_hang, luc=time.time())
+        if d.hanh_dong == "dung" and snap.con_lai_giay <= 0:
+            self._ket_thuc(snap, "Hết thời gian chào giá")
+            return 1.0
+        if d.hanh_dong == "cho" and st.da_cham_san:
+            cap_nhat(dot="do", act="Đã chạm giá sàn, chỉ theo dõi", why="Không vượt được mà không xuống dưới giá sàn")
+        elif d.hanh_dong == "cho":
+            cap_nhat(dot="xanh", act="Đang giữ hạng 1" if snap.thu_hang == 1 else "Đang chờ", why=d.ly_do)
+        elif d.hanh_dong == "dung":
+            if not self.bao_san:
+                self.bao_san = True
+                ghi_log("Chạm giá sàn", d.ly_do, True)
+                canh_bao("Chạm giá sàn: " + d.ly_do)
+            cap_nhat(dot="do", act="Dừng giảm: đã chạm giá sàn", why=d.ly_do)
+        elif d.hanh_dong == "de_xuat":
+            if self.de_xuat_cuoi != d.gia:
+                self.de_xuat_cuoi = d.gia
+                ghi_log("Đề xuất", f"nên chào {d.gia:,} đ – {d.ly_do}".replace(",", "."), True)
+                canh_bao(f"Đề xuất chào {d.gia:,} đ".replace(",", "."))
+            cap_nhat(dot="cam", act=f"Đề xuất chào {d.gia:,} đ".replace(",", "."), why=d.ly_do)
+        elif d.hanh_dong == "bid":
+            cap_nhat(act=f"Đang chào {d.gia:,} đ…".replace(",", "."), why=d.ly_do)
+            try:
+                self.page_mh.chao_gia(d.gia)
+                st.so_lan_da_bid += 1
+                st.lan_bid_cuoi = time.monotonic()
+                with LOCK:
+                    STATE["n_bid"] += 1
+                ghi_log(f"Chào {d.gia:,} đ".replace(",", "."), "thành công · " + d.ly_do)
+                canh_bao(f"Đã chào {d.gia:,} đ (lần {st.so_lan_da_bid})".replace(",", "."))
+            except Exception as e:
+                ghi_log("Lỗi chào giá", str(e).splitlines()[0][:200], True)
+                canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
+        gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
+        return 0.3 if gan_het else 1.0
+
+    def run(self):
+        nghi = 1.0
+        while True:
+            try:
+                cmd, arg = self.q.get(timeout=nghi)
+                if cmd == "mo":
+                    self._mo()
+                elif cmd == "dong":
+                    self._dong()
+                elif cmd == "bat_dau" and not self.rules:
+                    self._bat_dau(arg)
+                elif cmd == "dung" and self.rules:
+                    self._ket_thuc(None, "Người dùng bấm dừng khẩn cấp")
+                    cap_nhat(dot="do", act="Bot đã dừng. Bạn tự chào giá nếu cần.")
+                continue
+            except queue.Empty:
+                pass
+            except Exception as e:
+                cap_nhat(error=str(e).splitlines()[0][:200])
+            try:
+                if self.ctx is None and STATE["browser"] == "mo":
+                    cap_nhat(browser="dong", detected=None)
+                if self.rules:
+                    nghi = self._mot_nhip()
+                else:
+                    nghi = 1.0
+                    if self.ctx:
+                        mh, snap = self._tim_tab_chao_gia()
+                        cap_nhat(detected=self._thong_tin_goi(mh, snap) if mh else None)
+            except Exception as e:
+                cap_nhat(error=str(e).splitlines()[0][:200])
+                nghi = 1.0
+
+
+WORKER = BrowserWorker()
+
+
+# ---------------- kiểm tra máy ----------------
+def tim_chrome():
+    cands = [shutil.which("chrome"), shutil.which("google-chrome"), shutil.which("chromium")]
+    if os.name == "nt":
+        for base in [os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"), os.environ.get("LOCALAPPDATA")]:
+            if base:
+                cands.append(str(Path(base) / "Google/Chrome/Application/chrome.exe"))
+    else:
+        cands += ["/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    return next((c for c in cands if c and Path(c).exists()), None)
+
+
+def kiem_tra_may():
+    out = {}
+    out["chrome"] = bool(tim_chrome())
+    t0 = time.time()
+    try:
+        host = urllib.parse.urlparse(URL_MSC).hostname or "muasamcong.mof.gov.vn"
+        if URL_MSC.startswith("file:"):
+            out["mang"] = {"ok": True, "ms": 0}
+        else:
+            socket.create_connection((host, 443), timeout=4).close()
+            out["mang"] = {"ok": True, "ms": int((time.time() - t0) * 1000)}
+    except Exception:
+        out["mang"] = {"ok": False, "ms": None}
+    out["giu_thuc"] = os.name == "nt"
+    tg = SETTINGS.get("telegram") or {}
+    out["telegram"] = bool(tg.get("bot_token") and tg.get("chat_id"))
+    return out
+
+
+# ---------------- máy chủ giao diện ----------------
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(UI_DIR), **kw)
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def _local_only(self):
+        # chặn trang web khác gửi lệnh vào Tool Bid
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "")
+        return host.startswith(("127.0.0.1", "localhost")) and (not origin or "127.0.0.1" in origin or "localhost" in origin)
+
+    def do_GET(self):
+        if self.path.startswith("/api/"):
+            if not self._local_only():
+                return self._json({"loi": "từ chối"}, 403)
+            if self.path == "/api/state":
+                with LOCK:
+                    s = json.loads(json.dumps(STATE))
+                s["settings"] = {k: v for k, v in SETTINGS.items() if k != "telegram"}
+                s["settings"]["telegram_ok"] = bool((SETTINGS.get("telegram") or {}).get("chat_id"))
+                return self._json(s)
+            if self.path == "/api/history":
+                return self._json(HISTORY[:100])
+            if self.path == "/api/check":
+                return self._json(kiem_tra_may())
+            return self._json({"loi": "không có"}, 404)
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self._local_only():
+            return self._json({"loi": "từ chối"}, 403)
+        b = self._body()
+        p = self.path
+        if p == "/api/browser/open":
+            WORKER.q.put(("mo", None))
+        elif p == "/api/browser/close":
+            WORKER.q.put(("dong", None))
+        elif p == "/api/start":
+            WORKER.q.put(("bat_dau", b))
+        elif p == "/api/stop":
+            WORKER.q.put(("dung", None))
+        elif p == "/api/mode":
+            cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
+        elif p == "/api/settings":
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done"):
+                if k in b:
+                    SETTINGS[k] = b[k]
+            if "telegram" in b:
+                SETTINGS["telegram"] = {"bot_token": str(b["telegram"].get("bot_token", "")).strip(),
+                                        "chat_id": str(b["telegram"].get("chat_id", "")).strip()}
+            ghi_json("cai_dat.json", SETTINGS)
+        elif p == "/api/test_alert":
+            return self._json({"ok": canh_bao("Tin thử từ Tool Bid. Bạn sẽ nhận cảnh báo ở đây.")})
+        elif p == "/api/quit":
+            def _quit():
+                time.sleep(0.4)
+                WORKER.q.put(("dong", None))
+                time.sleep(1.5)
+                giu_may_thuc(False)
+                os._exit(0)
+            threading.Thread(target=_quit, daemon=True).start()
+        elif p == "/api/open_logs":
+            if os.name == "nt":
+                os.startfile(str(DATA / "nhat_ky"))  # noqa
+        else:
+            return self._json({"loi": "không có"}, 404)
+        return self._json({"ok": True})
+
+
+def cong_trong(pref):
+    for port in [pref] + list(range(pref + 1, pref + 20)):
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+    return pref
+
+
+def mo_giao_dien(url):
+    chrome = tim_chrome()
+    if chrome:
+        subprocess.Popen([chrome, f"--app={url}", "--window-size=1280,860",
+                          f"--user-data-dir={DATA / 'ui-profile'}"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        webbrowser.open(url)
+
+
+def dang_chay_san(port):
+    """Nếu Tool Bid đã mở rồi thì chỉ hiện lại giao diện, không mở bản thứ hai."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=1.5) as r:
+            return json.loads(r.read()).get("version") is not None
+    except Exception:
+        return False
+
+
+def main():
+    pref = int(os.environ.get("TOOLBID_PORT", 8765))
+    if dang_chay_san(pref):
+        mo_giao_dien(f"http://127.0.0.1:{pref}/")
+        return
+    port = cong_trong(pref)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    WORKER.start()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"Tool Bid {VERSION} đang chạy tại {url}  (đóng cửa sổ này để thoát)")
+    if os.environ.get("TOOLBID_NO_UI") != "1":
+        threading.Timer(0.5, mo_giao_dien, [url]).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

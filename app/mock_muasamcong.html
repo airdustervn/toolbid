@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chào giá trực tuyến – TRANG GIẢ LẬP theo bố cục muasamcong</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#f3f4f6;margin:0;color:#222}
+  .wrap{max-width:980px;margin:20px auto;background:#fff;border:1px solid #ddd}
+  .warn{background:#b00;color:#fff;text-align:center;padding:6px;font-weight:bold}
+  .tabs{display:flex;gap:18px;padding:10px 16px;border-bottom:1px solid #ddd;font-size:13px;color:#777}
+  .tabs b{color:#123;border-bottom:2px solid #123}
+  .head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #eee}
+  .clock{text-align:center;padding:16px;font-size:18px;font-weight:bold}
+  .clock span{display:inline-block;background:#fde8e8;color:#c0392b;padding:6px 10px;margin:0 4px;border-radius:4px}
+  .row{display:flex}
+  .low{flex:1;background:#fdf1e5;text-align:center;padding:18px}
+  .low .big{font-size:26px;color:#b9770e;font-weight:bold}
+  .me{flex:1;background:#e8f1fb;padding:18px;position:relative;text-align:center}
+  .me .big{font-size:24px;color:#1a4f8b;font-weight:bold}
+  .rank{position:absolute;right:16px;top:0;background:#123;color:#fff;padding:6px 10px;text-align:center;font-size:12px}
+  .rank div{font-size:20px;font-weight:bold}
+  input{width:220px;height:30px;font-size:16px;text-align:right}
+  button{height:34px;padding:0 14px;background:#123;color:#fff;border:0;border-radius:4px;cursor:pointer}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+  td,th{padding:6px 10px;border-bottom:1px solid #eee;text-align:left}
+  #modal,#hist{display:none;position:fixed;inset:0;background:#0005}
+  #modal .box,#hist .box{background:#fff;width:360px;margin:22vh auto;padding:18px;border-radius:8px;text-align:center}
+  #hist .box{width:560px}
+  #tip{font-size:12px;color:#555;min-height:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="warn">TRANG GIẢ LẬP ĐỂ THỬ TOOL BID – KHÔNG PHẢI HỆ THỐNG MẠNG ĐẤU THẦU QUỐC GIA</div>
+  <div class="tabs"><span>Đơn dự thầu</span><span>Xác định trọng số đơn giá dự thầu</span><b>Chào giá</b></div>
+  <div class="head"><div>IB0000000000 - Chào giá trực tuyến rút gọn - Hàng hóa không lô</div>
+    <button type="button" id="btn-ls">Lịch sử chào giá</button></div>
+  <div class="clock">Thời gian còn lại: <span id="d">00</span> Ngày : <span id="h">00</span> Giờ : <span id="m">00</span> Phút : <span id="s">00</span> Giây</div>
+  <div class="row">
+    <div class="low">
+      <div>Giá thấp nhất hiện tại</div>
+      <div class="big"><span id="low">-</span> VND</div>
+      <div style="font-size:12px;margin-top:6px">Cập nhật mới nhất lúc <span id="upd">-</span></div>
+      <div>Giá trần : <b id="tran"></b> VND | Bước giá : <b id="buoc"></b> VND</div>
+    </div>
+    <div class="me">
+      <div class="rank">Hạng<div id="hang"></div></div>
+      <div>Giá của bạn hiện tại: <span class="big"><span id="mine">_</span> VND</span></div>
+      <div style="margin-top:10px"><input id="gia" placeholder="Vui lòng chào giá tại đây!"> <button type="button" id="btn-chao">Chào giá</button></div>
+      <div id="tip"></div>
+      <div style="font-size:12px">Để thay đổi trọng số, vui lòng quay lại bước số 2</div>
+    </div>
+  </div>
+  <div style="padding:12px 16px">
+    <div style="font-weight:bold">Bảng giá dự thầu của hàng hóa</div>
+    <table><tr><th>STT</th><th>Danh mục hàng hóa</th><th>Đơn vị tính</th><th>Khối lượng</th><th>Đơn giá dự thầu</th><th>Thành tiền</th></tr>
+      <tr><td>1</td><td>thiết bị 1</td><td>cái</td><td>5</td><td id="dg">-</td><td id="tt">-</td></tr></table>
+  </div>
+</div>
+<div id="modal"><div class="box"><p id="msg"></p><button type="button" id="btn-dong">Đóng</button></div></div>
+<div id="hist"><div class="box"><b>Lịch sử chào giá</b><table id="ls"></table><button type="button" id="btn-dong-ls">Đóng</button></div></div>
+<script>
+const q = new URLSearchParams(location.search);
+const DUR = +(q.get('dur') || 60), TRAN = +(q.get('tran') || 260000000), BUOC = +(q.get('buoc') || 500000),
+      SAN_DT = +(q.get('san_doi_thu') || 250000000), NHIP = +(q.get('nhip') || 3), KL = 5;
+const end = Date.now() + DUR * 1000, bids = [];
+const f = n => n.toLocaleString('vi-VN'), $ = id => document.getElementById(id);
+let daKiemTra = null;
+function rank() { const c = {}; for (const b of bids) c[b.ai] = b; return Object.values(c).sort((a, b) => a.gia - b.gia || a.t - b.t); }
+const giaCua = ai => (rank().find(b => b.ai === ai) || {}).gia ?? null;
+const hangCua = ai => { const i = rank().findIndex(b => b.ai === ai); return i < 0 ? null : i + 1; };
+const left = () => Math.max(0, (end - Date.now()) / 1000);
+function chao(ai, gia) {
+  if (left() <= 0) return 'Đã hết thời gian chào giá';
+  if (!(gia > 0) || gia > TRAN) return 'Giá chào không hợp lệ hoặc vượt giá trần';
+  const cu = giaCua(ai); if (cu !== null && gia > cu - BUOC) return 'Giá chào mới phải thấp hơn giá hiện tại ít nhất 1 bước giá';
+  bids.push({ai, gia, t: Date.now()}); return null;
+}
+function ve() {
+  const s = Math.ceil(left()), p = x => String(x).padStart(2, '0');
+  $('d').textContent = p(s / 86400 | 0); $('h').textContent = p(s % 86400 / 3600 | 0); $('m').textContent = p(s % 3600 / 60 | 0); $('s').textContent = p(s % 60);
+  const r = rank(); $('low').textContent = r.length ? f(r[0].gia) : f(TRAN);
+  $('upd').textContent = r.length ? new Date(r[0].t).toLocaleTimeString('vi-VN') : '-';
+  $('tran').textContent = f(TRAN); $('buoc').textContent = f(BUOC);
+  const g = giaCua('Tôi'); $('mine').textContent = g ? f(g) : '_'; $('hang').textContent = hangCua('Tôi') ?? '';
+  $('dg').textContent = g ? f(g / KL) : '-'; $('tt').textContent = g ? f(g) : '-';
+}
+$('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
+$('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
+$('btn-chao').onclick = () => {
+  if ($('modal').style.display === 'block') return;
+  const gia = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, '');
+  let loi = daKiemTra !== gia ? 'Vui lòng nhấn Enter để kiểm tra đơn giá trước khi chào giá' : chao('Tôi', gia);
+  $('msg').textContent = loi || `Chúc mừng bạn đã chào giá thành công! Giá của bạn hiện tại là ${f(gia)} VND. Thứ hạng hiện tại: ${String(hangCua('Tôi')).padStart(2, '0')}`;
+  $('modal').style.display = 'block'; if (!loi) $('gia').value = ''; ve();
+};
+$('btn-dong').onclick = () => $('modal').style.display = 'none';
+$('btn-ls').onclick = () => { $('ls').innerHTML = '<tr><th>Lần</th><th>Thời gian chào giá</th><th>Giá dự thầu</th></tr>' +
+  bids.filter(b => b.ai === 'Tôi').map((b, i) => `<tr><td>Lần ${i + 1}</td><td>${new Date(b.t).toLocaleString('vi-VN')}</td><td>${f(b.gia)}</td></tr>`).join(''); $('hist').style.display = 'block'; };
+$('btn-dong-ls').onclick = () => $('hist').style.display = 'none';
+chao('Đối thủ', TRAN - 2 * BUOC);
+setInterval(() => { if (left() <= 0 || hangCua('Đối thủ') === 1) return; const m = rank()[0].gia - BUOC; if (m >= SAN_DT) chao('Đối thủ', m); ve(); }, NHIP * 1000);
+setInterval(ve, 250); ve();
+</script>
+</body>
+</html>
