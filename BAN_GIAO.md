@@ -1,0 +1,61 @@
+# Tool Bid – bàn giao để làm tiếp (cập nhật 05/12/2026)
+
+## Tool Bid là gì
+Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuyến rút gọn** trên muasamcong và **tự chào giá** theo quy luật (giá sàn, giảm k bước, chạy suốt phiên / X phút cuối, chốt cuối, chế độ Đề xuất). Bán theo **mã bản quyền**.
+
+## Trạng thái hiện tại – bản 1.1.0
+| Phần | Tình trạng |
+|---|---|
+| Phần mềm (giao diện 4 màn hình, bot, lịch sử, Telegram) | Xong, đã chạy trọn phiên trên trang giả lập |
+| Đọc màn hình muasamcong | Theo bố cục video hướng dẫn chính thức (nhãn chữ: Thời gian còn lại, Giá thấp nhất hiện tại, Giá trần, Bước giá, Giá của bạn hiện tại, Hạng; thao tác gõ giá → Enter → Chào giá → Đóng). **Chưa chạy trên muasamcong thật** |
+| Bản quyền (kích hoạt, 7 ngày offline, khóa/gia hạn/gỡ máy) | Xong, máy chủ thật đã kiểm thử đủ trường hợp |
+| Trang quản trị bản quyền | Xong (`admin/QuanTri_BanQuyen_ToolBid.html`) |
+| Bộ cài .exe | Tự đóng gói bằng GitHub Actions, bản 1.1.0 đã build thành công. **Chưa cài thử trên Windows thật** |
+
+## Nơi lưu
+- **Mã nguồn:** GitHub riêng tư `airdustervn/toolbid` (nhánh `main`). Đóng gói .exe: tab Actions → *Build Tool Bid* → Run workflow → tải Artifacts.
+- **Máy chủ bản quyền:** Supabase, dự án `toolbid-license` (id `vxhxjgiwrjiiexbeobge`, vùng Singapore, tổ chức airdustervn's Org).
+  - Hàm: `https://vxhxjgiwrjiiexbeobge.supabase.co/functions/v1/license` (mã nguồn: `license_server/license/index.ts`)
+  - Bảng: `licenses`, `activations`, `audit_log`, `app_config` (khóa ký + mật khẩu quản trị dạng băm). Khóa RLS toàn bộ, chỉ hàm máy chủ đọc/ghi.
+  - Khóa công khai trong app: `VGrbEcyk5pTZXMGvva8VQeuIXsBZrvUoi5rLGhzrQW4` (`app/license.py`)
+- **Mật khẩu quản trị và khóa bí mật:** trong gói riêng `ToolBid_BiMat.zip` – không đưa vào GitHub, không gửi ai.
+
+## Thiết kế, demo (trên claude.ai)
+- Thiết kế website Tool Bid: https://claude.ai/artifact/76c7N8JMryHCkmrpUS3PMm
+- Thiết kế 4 màn hình phần mềm: https://claude.ai/artifact/QTzVWJAvWbJfaCd9uLoQes
+- Mô phỏng 200 ván / chiến thuật giá sàn: https://claude.ai/artifact/BPTteBsPNiXi6UxJD9cn7B
+- Xem bot chạy trực tiếp (màn hình giả lập): https://claude.ai/artifact/AB1VfQMWHB5EqpvmWGxoJn
+- Video giới thiệu gửi khách: `marketing/ToolBid_video_gioi_thieu.mp4`
+
+## Cấu trúc thư mục
+```
+ToolBid/
+  app/            toolbid_app.py (lõi + máy chủ giao diện 127.0.0.1), engine.py (quy luật), bot.py (đọc/chào giá),
+                  license.py (bản quyền), ui/index.html (giao diện), mock_muasamcong.html + chay_thu.pyw (chạy thử),
+                  launcher.py (điểm vào bản .exe, --chay-thu)
+  admin/          QuanTri_BanQuyen_ToolBid.html (trang quản trị, KHÔNG gửi khách)
+  build/          installer.iss (Inno Setup)
+  .github/        workflows/build-windows.yml (đóng gói .exe)
+  CaiDat_ToolBid.bat, cai_dat.ps1, go_bo.ps1   bộ cài nhanh không cần build
+  license_server/ license/index.ts (hàm Supabase)
+  marketing/      video giới thiệu
+```
+
+## Chạy thử nhanh trên máy mới (Windows)
+1. Cài Python 3.12 và Google Chrome.
+2. `pip install playwright==1.63.0 "cryptography>=42"`
+3. Chạy thử không cần bản quyền: `python app/chay_thu.pyw` (bot chỉ chạy trên trang giả lập).
+4. Chạy thật: `python app/toolbid_app.py` → Cài đặt → nhập mã bản quyền.
+
+## Việc tiếp theo
+1. Cài `ToolBid_Setup_1.1.0.exe` trên một máy Windows, tạo mã gói Dùng thử ở trang quản trị, kích hoạt, kiểm tra máy hiện trong "Máy đã kích hoạt".
+2. Chạy một phiên thật trên muasamcong ở chế độ **Đề xuất** để xác nhận bot đọc đúng giá và hạng; chỉnh nhãn đọc trong `app/bot.py` (lớp `ManHinhMuaSamCong`) nếu giao diện thật khác video.
+3. Hỗ trợ gói chia nhiều lô (mỗi lô một ô giá, nút chào riêng).
+4. Cảnh báo qua Zalo OA (hiện dùng Telegram).
+5. Ký số mã (code signing) cho file .exe để bỏ cảnh báo SmartScreen.
+6. Điều khoản sử dụng, hóa đơn khi bán.
+
+## Lưu ý pháp lý / vận hành
+- Bot không lưu mật khẩu, không lưu mã PIN chứng thư; đăng nhập và ký số đơn dự thầu do người dùng tự làm.
+- Giá sàn chỉ lưu trên máy khách, máy chủ Tool Bid không biết – tránh rủi ro thông thầu.
+- Căn cứ hiện hành về chào giá trực tuyến: Nghị định 214/2025/NĐ-CP (thay Nghị định 24/2024).
