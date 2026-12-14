@@ -22,6 +22,17 @@ from email.utils import parsedate_to_datetime
 CUA_SO_GIAY = 300          # chỉ dùng mẫu trong 5 phút gần nhất (đồng hồ máy trôi vài chục ppm)
 
 
+def _ssl_ctx():
+    """muasamcong.mof.gov.vn dùng khóa DH quá ngắn, OpenSSL 3 từ chối (DH_KEY_TOO_SMALL).
+    Chỉ dùng bộ mã ECDHE (máy chủ có hỗ trợ) để tránh DH mà vẫn giữ kiểm tra chứng chỉ."""
+    ctx = ssl.create_default_context()
+    try:
+        ctx.set_ciphers("ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE:!aNULL:!MD5")
+    except ssl.SSLError:
+        pass
+    return ctx
+
+
 class DongHoMayChu:
     def __init__(self, url, timeout=4.0):
         u = urllib.parse.urlsplit(url)
@@ -44,7 +55,7 @@ class DongHoMayChu:
         if self._conn is None:
             if self.https:
                 self._conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout,
-                                                         context=ssl.create_default_context())
+                                                         context=_ssl_ctx())
             else:
                 self._conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
             self._conn.connect()
@@ -78,7 +89,7 @@ class DongHoMayChu:
             req = urllib.request.Request(f"{sch}://{self.host}{':' + str(self.port) if self.port else ''}/",
                                          method="HEAD")
             t0 = time.monotonic()
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=_ssl_ctx() if self.https else None) as r:
                 t1 = time.monotonic()
                 d = r.headers.get("Date")
             if d:

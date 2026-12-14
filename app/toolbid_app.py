@@ -33,6 +33,7 @@ from pathlib import Path
 from engine import Rules, Snapshot, State, quyet_dinh
 from bot import ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
+import hsdt
 from license import License
 import phan_tich_gia as PTG
 import base64
@@ -77,7 +78,7 @@ def ghi_json(name, obj):
 
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
-SETTINGS.setdefault("bat_buoc_phan_tich", True)
+SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
 (DATA / "phan_tich").mkdir(exist_ok=True)
 HISTORY = doc_json("lich_su.json", [])
 
@@ -85,6 +86,7 @@ LOCK = threading.Lock()
 STATE = {
     "version": VERSION, "browser": "dong",       # dong | dang_mo | mo
     "detected": None,                            # thông tin gói đọc từ tab Chào giá
+    "hsdt": None,                                # màn hình Lập e-HSDT đang mở (chỉ đọc)
     "running": False, "mode": "tu_dong", "rules": None,
     "act": "", "why": "", "dot": "xam",
     "log": [], "result": None, "n_bid": 0, "n_vuot": 0,
@@ -143,6 +145,7 @@ class BrowserWorker(threading.Thread):
         self.q = queue.Queue()
         self.ctx = None
         self.pw = None
+        self.browser = None
         self.page = None
         self.rules = None
         self.st = None
@@ -154,40 +157,171 @@ class BrowserWorker(threading.Thread):
     def _profile(self):
         return str(DATA / "chrome-profile")
 
+    # --- giữ đăng nhập muasamcong giữa các lần mở Chrome ---
+    # Phiên đăng nhập (Keycloak / JSESSIONID) là cookie phiên: Chrome xóa khi cửa sổ đóng, nên lần sau phải
+    # đăng nhập lại (vướng captcha). Tool Bid lưu cookie + bộ nhớ trang của muasamcong mỗi ~5 giây và nạp lại khi mở.
+    def _file_phien(self):
+        return DATA / "phien_dang_nhap.json"
+
+    def _luu_phien(self):
+        if not self.ctx:
+            return
+        try:
+            ss = {}
+            for pg in self.ctx.pages:
+                if pg.url.startswith(("http://", "https://")):
+                    try:
+                        goc = pg.evaluate("location.origin")
+                        ss[goc] = pg.evaluate("Object.fromEntries(Object.entries(sessionStorage))")
+                    except Exception:
+                        pass
+            st = self.ctx.storage_state()
+            st["session_storage"] = ss
+            f = self._file_phien()
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, f)
+            self._luc_luu_phien = time.monotonic()
+        except Exception:
+            pass
+
+    def _nap_phien(self):
+        f = self._file_phien()
+        if not f.exists():
+            return
+        try:
+            st = json.loads(f.read_text(encoding="utf-8"))
+            ck = [c for c in st.get("cookies", []) if not c.get("expires") or c["expires"] < 0 or c["expires"] > time.time()]
+            if ck:
+                self.ctx.add_cookies(ck)
+            ls = {o["origin"]: {i["name"]: i["value"] for i in o.get("localStorage", [])} for o in st.get("origins", [])}
+            ss = st.get("session_storage") or {}
+            if ls or ss:
+                self.ctx.add_init_script("""(d => { try {
+                    const a = d.ls[location.origin], b = d.ss[location.origin];
+                    if (a) for (const k in a) if (localStorage.getItem(k) === null) localStorage.setItem(k, a[k]);
+                    if (b && !sessionStorage.getItem('__toolbid_nap')) { sessionStorage.setItem('__toolbid_nap', '1');
+                        for (const k in b) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, b[k]); }
+                } catch (e) {} })(""" + json.dumps({"ls": ls, "ss": ss}) + ")")
+        except Exception as e:
+            ghi_log("Không nạp được phiên đăng nhập cũ", str(e).splitlines()[0][:160], True)
+
+    def _dua_len_truoc(self):
+        """Đưa cửa sổ Chrome của Tool Bid lên trên cùng (bring_to_front chỉ chọn tab, không nổi cửa sổ trên Windows)."""
+        pg = self.ctx.pages[-1] if self.ctx.pages else self.ctx.new_page()
+        for p in self.ctx.pages:
+            if p.url.startswith(("http://", "https://", "file:")):
+                pg = p
+        pg.bring_to_front()
+        if HEADLESS:
+            return
+        try:
+            cdp = self.ctx.new_cdp_session(pg)
+            wid = cdp.send("Browser.getWindowForTarget")["windowId"]
+            cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "minimized"}})
+            cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "maximized"}})
+            cdp.detach()
+        except Exception:
+            pass
+
+    # Chrome cho muasamcong được mở như Chrome BÌNH THƯỜNG (không qua chế độ tự động hóa của Playwright, vốn làm
+    # reCAPTCHA đăng nhập hỏi mãi không qua). Chrome chạy với hồ sơ riêng của Tool Bid và cổng gỡ lỗi chỉ nghe
+    # trên 127.0.0.1; Tool Bid gắn vào sau qua CDP. Người dùng tự đăng nhập, tự giải captcha như trên Chrome thường.
+    def _cong_cdp(self):
+        f = DATA / "cdp_port.txt"
+        try:
+            cong = int(f.read_text().strip())
+        except Exception:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                cong = s.getsockname()[1]
+            f.write_text(str(cong))
+        return cong
+
+    @staticmethod
+    def _cdp_san_sang(cong):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{cong}/json/version", timeout=1) as r:
+                return "webSocketDebuggerUrl" in json.loads(r.read().decode("utf-8"))
+        except Exception:
+            return False
+
+    def _mo_chrome_thuong(self):
+        """Gắn vào Chrome của Tool Bid nếu đang mở, nếu không thì mở mới. Trả về True nếu là Chrome vừa mở."""
+        cong = self._cong_cdp()
+        moi = False
+        if not self._cdp_san_sang(cong):
+            chrome = tim_chrome()
+            if not chrome:
+                raise RuntimeError("không tìm thấy chrome.exe")
+            subprocess.Popen([chrome, f"--user-data-dir={self._profile()}", f"--remote-debugging-port={cong}",
+                              "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check",
+                              "--start-maximized", *CHROME_ARGS, "about:blank"])
+            moi = True
+            for _ in range(60):
+                if self._cdp_san_sang(cong):
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError("Chrome không mở cổng điều khiển (có thể hồ sơ Tool Bid đang bị một Chrome khác giữ)")
+        self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{cong}")
+        self.browser.on("disconnected", lambda *_: setattr(self, "ctx", None))
+        self.ctx = self.browser.contexts[0] if self.browser.contexts else self.browser.new_context()
+        return moi
+
     def _mo(self):
         from playwright.sync_api import sync_playwright
         if self.ctx:
             try:
-                (self.ctx.pages[-1] if self.ctx.pages else self.ctx.new_page()).bring_to_front()
+                self._dua_len_truoc()          # đã mở: dùng lại cửa sổ cũ, không mở cửa sổ mới
                 return
             except Exception:
-                self._dong()
+                self._dong(dong_chrome=False)
         cap_nhat(browser="dang_mo", error="")
         if not self.pw:
             self.pw = sync_playwright().start()
+        self.browser = None
         try:
-            self.ctx = self.pw.chromium.launch_persistent_context(
-                self._profile(), channel="chrome", headless=HEADLESS, no_viewport=not HEADLESS,
-                args=CHROME_ARGS + ([] if HEADLESS else ["--start-maximized"]))
+            if HEADLESS:                       # chỉ dùng cho kiểm thử tự động
+                self.ctx = self.pw.chromium.launch_persistent_context(
+                    self._profile(), channel="chrome", headless=True, args=CHROME_ARGS)
+                self.ctx.on("close", lambda *_: setattr(self, "ctx", None))
+                moi = True
+            else:
+                moi = self._mo_chrome_thuong()
         except Exception as e:
+            self.ctx = None
             cap_nhat(browser="dong", error="Không mở được Google Chrome: " + str(e).splitlines()[0])
             return
-        self.ctx.on("close", lambda *_: setattr(self, "ctx", None))
-        page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        try:
-            page.goto(URL_MSC, timeout=30000)
-        except Exception as e:
-            ghi_log("Không mở được trang", str(e).splitlines()[0], True)
+        if moi:
+            self._nap_phien()
+            pages = [p for p in self.ctx.pages if not p.url.startswith(("chrome://", "chrome-extension://", "devtools://"))]
+            page = pages[0] if pages else self.ctx.new_page()
+            try:
+                page.goto(URL_MSC, timeout=30000)
+            except Exception as e:
+                ghi_log("Không mở được trang", str(e).splitlines()[0], True)
         cap_nhat(browser="mo")
+        self._dua_len_truoc()
 
-    def _dong(self):
+    def _dong(self, dong_chrome=True):
         try:
             if self.ctx:
-                self.ctx.close()
+                self._luu_phien()
+                if getattr(self, "browser", None):
+                    if dong_chrome:
+                        try:
+                            self.browser.new_browser_cdp_session().send("Browser.close")
+                        except Exception:
+                            pass
+                    self.browser.close()       # với Chrome gắn qua CDP: chỉ ngắt kết nối
+                else:
+                    self.ctx.close()
         except Exception:
             pass
         self.ctx = None
-        cap_nhat(browser="dong", detected=None)
+        self.browser = None
+        cap_nhat(browser="dong", detected=None, hsdt=None)
 
     def _tim_tab_chao_gia(self):
         """Tìm trong các tab của cửa sổ Tool Bid tab đang ở màn hình Chào giá."""
@@ -201,6 +335,17 @@ class BrowserWorker(threading.Thread):
             except Exception:
                 continue
         return None, None
+
+    def _doc_hsdt(self):
+        """Màn hình Lập e-HSDT (gói nộp hồ sơ, không có phiên chào giá): chỉ đọc, không điền, không bấm."""
+        for pg in reversed(self.ctx.pages if self.ctx else []):
+            try:
+                o = hsdt.doc(pg)
+                if o:
+                    return o
+            except Exception:
+                continue
+        return None
 
     def _thong_tin_goi(self, mh, snap):
         try:
@@ -618,6 +763,13 @@ class BrowserWorker(threading.Thread):
                     if self.ctx:
                         mh, snap = self._tim_tab_chao_gia()
                         cap_nhat(detected=self._thong_tin_goi(mh, snap) if mh else None)
+                        if mh:
+                            cap_nhat(hsdt=None)
+                        elif time.monotonic() - getattr(self, "_luc_doc_hsdt", 0) > 3:
+                            self._luc_doc_hsdt = time.monotonic()
+                            cap_nhat(hsdt=self._doc_hsdt())
+                        if time.monotonic() - getattr(self, "_luc_luu_phien", 0) > 5:
+                            self._luu_phien()
             except Exception as e:
                 cap_nhat(error=str(e).splitlines()[0][:200])
                 nghi = 1.0
