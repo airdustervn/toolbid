@@ -12,7 +12,7 @@ Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuy�
 | Trang quản trị bản quyền | Xong (`admin/QuanTri_BanQuyen_ToolBid.html`) |
 | Phân tích giá Excel (giá thấp nhất còn lãi) | Xong (bản 1.2.0). File mẫu `app/ui/mau_phan_tich_gia.xlsx`; công thức trong `app/phan_tich_gia.py`. Mặc định bắt buộc có file trước khi bật bot; bot không bao giờ chào dưới giá còn lãi; chặn khi giá trần không có lãi hoặc file của gói khác. Đã kiểm thử 5 trường hợp trên trang giả lập |
 | Chế độ Chốt giây cuối | Xong (bản 1.3.0), là mặc định. Lý do: phiên thật 14/12/2026 cả 3 người đứng đầu đều chào trong 7 giây cuối, người thắng ở 59,45 giây; kiểu phản ứng mỗi lần bị vượt (~1 giây/lần) sẽ luôn thua. Cách chạy: im lặng suốt phiên; còn 10 giây thì điền sẵn giá chốt (= giá sàn hiệu lực gồm giá còn lãi, làm tròn lên theo bước giá) + Enter; bấm Chào giá khi còn (độ trễ ước tính + dư an toàn 1,5 giây); lỗi thì thử lại 1 lần. Giờ kết thúc ước lượng theo đồng hồ máy từ lúc đồng hồ trang nhảy số. Mã: `_nhip_chot` trong `toolbid_app.py`, `dien_gia`/`bam_chao` trong `bot.py`. Đã thử trên trang giả lập có đối thủ bắn ở 0,5–0,6 giây cuối (tham số `tre`, `ban_cuoi`, `san_b`): sàn thấp hơn đối thủ → thắng; cao hơn → hạng 2, không chào dưới sàn; độ trễ 0,8 giây vẫn kịp |
-| Bộ cài .exe | Tự đóng gói bằng GitHub Actions, bản 1.1.0 đã build thành công. **Chưa cài thử trên Windows thật** |
+| Bộ cài .exe | Tự đóng gói bằng GitHub Actions, bản 1.3.0 đã build thành công (14/12/2026). **Chưa cài thử trên Windows thật** |
 
 ## Nơi lưu
 - **Mã nguồn:** GitHub riêng tư `airdustervn/toolbid` (nhánh `main`). Đóng gói .exe: tab Actions → *Build Tool Bid* → Run workflow → tải Artifacts.
