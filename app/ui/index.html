@@ -148,7 +148,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
     <label class="f">Giá sàn (đồng)<input class="floor" id="floor" inputmode="numeric" placeholder="Nhập giá thấp nhất chấp nhận"></label>
     <div class="preview" id="pv"></div>
     <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Chế độ</div><div class="g2" id="modes"></div></div>
-    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Khi nào bot chạy</div><div class="g2" id="wins"></div></div>
+    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Khi nào bot chạy</div><div class="g3" id="wins"></div><div class="small mut" id="winHint" style="margin-top:6px"></div></div>
     <details><summary style="cursor:pointer;font-weight:700;min-height:32px">Tùy chọn nâng cao</summary>
       <div class="g3" style="margin-top:8px">
         <label class="f" style="font-weight:400">Giảm mỗi lần (bước)<input class="t" id="kStep" value="1"></label>
@@ -156,6 +156,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <label class="f" style="font-weight:400">Tối đa (lần)<input class="t" id="maxB" value="100"></label>
         <label class="f" style="font-weight:400">Nghỉ giữa 2 lần (giây)<input class="t" id="nghi" value="1.5"></label>
         <label class="f" style="font-weight:400">“X phút cuối” = (phút)<input class="t" id="winMin" value="10"></label>
+        <label class="f" style="font-weight:400">Chốt: dư an toàn (giây)<input class="t" id="anToan" value="1.5"></label>
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
     <div class="small mut" id="startHint"></div>
@@ -210,8 +211,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const hms = s => { if (s == null) return '--:--:--'; s = Math.max(0, Math.ceil(s)); const p = x => String(x).padStart(2, '0');
   const d = Math.floor(s / 86400); return (d ? d + ' ngày ' : '') + p(Math.floor(s % 86400 / 3600)) + ':' + p(Math.floor(s % 3600 / 60)) + ':' + p(s % 60); };
 const api = async (path, body) => { const r = await fetch('/api/' + path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); return r.json(); };
-let S = null, ui = {mode: 'tu_dong', win: 'all', manual: [false, false, false]}, recv = 0;
+let S = null, ui = {mode: 'tu_dong', win: 'chot', manual: [false, false, false]}, recv = 0;
 try { Object.assign(ui, JSON.parse(localStorage.getItem('tb_ui') || '{}')); } catch (e) {}
+if (!ui.v13) { ui.win = 'chot'; ui.v13 = true; }
 const saveUi = () => { try { localStorage.setItem('tb_ui', JSON.stringify(ui)); } catch (e) {} };
 
 // ---------- điều hướng ----------
@@ -265,10 +267,14 @@ $('done').onclick = async () => { if ($('tgTok').value || $('tgChat').value) awa
 
 // ---------- chuẩn bị ----------
 const MODES = [['tu_dong', 'Tự động', 'Bot tự chào giá'], ['de_xuat', 'Đề xuất', 'Bot báo, bạn bấm duyệt']];
-const WINS = [['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
+const WINS = [['chot', 'Chốt giây cuối', 'Khuyên dùng: im lặng, chốt giá sàn ~2 giây cuối'], ['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
 function opts(el, list, key) { $(el).innerHTML = list.map(([id, t, d]) => `<button type="button" class="opt${ui[key] === id ? ' on' : ''}" data-v="${id}"><b>${t}</b><span>${d}</span></button>`).join('');
   $(el).querySelectorAll('button').forEach(b => b.onclick = () => { ui[key] = b.dataset.v; saveUi(); opts(el, list, key); }); }
 opts('modes', MODES, 'mode'); opts('wins', WINS, 'win');
+function winHint() { $('winHint').textContent = ui.win === 'chot'
+  ? 'Bot không lộ giá suốt phiên. Còn 10 giây thì điền sẵn giá sàn, còn khoảng 2 giây thì bấm Chào giá một lần. Người chào thấp nhất trước giờ đóng sẽ thắng.'
+  : 'Phản ứng mỗi khi bị vượt (mất khoảng 1 giây/lần) – dễ thua người chào ở giây cuối.'; }
+document.getElementById('wins').addEventListener('click', () => setTimeout(winHint, 0)); winHint();
 $('floor').addEventListener('input', () => { const v = num($('floor').value); $('floor').value = v ? f(v) : ''; renderPrep(); });
 $('openB').onclick = () => api('browser/open', {});
 $('ptFile').onchange = () => {
@@ -340,7 +346,8 @@ $('startB').onclick = async () => {
   const fl = Math.max(num($('floor').value), S.phan_tich ? S.phan_tich.gia_san_co_lai : 0);
   const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
     chot_cuoi_giay: Math.max(0, +$('chot').value || 0), so_lan_bid_toi_da: Math.max(1, +$('maxB').value || 100),
-    khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0});
+    khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0,
+    kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', an_toan_giay: Math.max(0.3, parseFloat(String($('anToan').value).replace(',', '.')) || 1.5)});
   if (res.ok === false) { $('startHint').textContent = res.message; return; }
   location.hash = '#run';
 };

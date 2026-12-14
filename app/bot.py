@@ -180,19 +180,33 @@ class ManHinhMuaSamCong:
                         thu_hang=int(m.group(1)) if (m and gia_toi) else None,
                         con_lai_giay=con_lai)
 
-    def chao_gia(self, gia):
+    def dien_gia(self, gia):
+        """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt)."""
         o = self.page.get_by_placeholder("Vui lòng chào giá tại đây").first
         o.fill("")
         o.fill(str(gia))
-        o.press("Enter")                      # hệ thống kiểm tra đơn giá
+        o.press("Enter")
         self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 150))
+
+    def bam_chao(self, cho_ms=4000):
+        """Bấm 'Chào giá' với giá đã điền, chờ thông báo thành công, bấm 'Đóng'. Trả về số giây từ lúc bấm tới lúc thành công."""
+        t0 = time.monotonic()
         self.page.get_by_role("button", name="Chào giá", exact=True).first.click()
         thong_bao = self.page.get_by_text("chào giá thành công")
         try:
-            thong_bao.first.wait_for(timeout=4000)
+            thong_bao.first.wait_for(timeout=cho_ms)
         except Exception:
             raise RuntimeError("Không thấy thông báo 'chào giá thành công' – hệ thống có thể đã từ chối giá")
-        self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=3000)
+        tre = time.monotonic() - t0
+        try:
+            self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=3000)
+        except Exception:
+            pass
+        return tre
+
+    def chao_gia(self, gia):
+        self.dien_gia(gia)
+        return self.bam_chao()
 
 
 # ---------- vòng lặp chính ----------

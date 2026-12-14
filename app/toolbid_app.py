@@ -35,7 +35,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -255,6 +255,15 @@ class BrowserWorker(threading.Thread):
         if r.gia_san > snap.gia_tran:
             cap_nhat(error="Giá sàn cao hơn giá trần.")
             return
+        # ---- chế độ Chốt giây cuối ----
+        self.chot = None
+        if rules.get("kieu") == "chot":
+            base = max(int(rules.get("gia_chot") or 0), r.gia_san)
+            gia_chot = snap.gia_tran - ((snap.gia_tran - base) // snap.buoc_gia) * snap.buoc_gia   # làm tròn LÊN theo lưới, không dưới giá sàn
+            self.chot = {"gia": gia_chot, "an_toan": max(0.3, float(rules.get("an_toan_giay", 1.5))),
+                         "giu_hang": bool(rules.get("giu_hang_truoc_chot")), "da_dien": False, "da_chot": False,
+                         "end": None, "prev": None, "tre": 0.8, "thu_lai": False}
+            r.bat_dau_truoc_ket_thuc_giay, r.chot_cuoi_giay = 0, 0
         self.rules, self.st, self.page_mh = r, State(), mh
         self.bao_san, self.lan_vuot_truoc, self.de_xuat_cuoi, self.last_snap = False, None, None, snap
         ten = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + (info["ma"] or "phien")
@@ -271,7 +280,9 @@ class BrowserWorker(threading.Thread):
         if pt:
             ghi_log("Phân tích giá", f"giá thấp nhất còn lãi {pt['gia_san_co_lai']:,} đ (lãi tối thiểu "
                     f"{pt['lai_toi_thieu'] * 100:g}%)".replace(",", "."))
-        ghi_log("Bắt đầu", f"giá sàn {r.gia_san:,} đ, chế độ {'tự động' if r.che_do == 'tu_dong' else 'đề xuất'}".replace(",", "."))
+        ghi_log("Bắt đầu", "giá sàn " + f"{r.gia_san:,}".replace(",", ".") + f" đ, chế độ {'tự động' if r.che_do == 'tu_dong' else 'đề xuất'}")
+        if self.chot:
+            ghi_log("Chốt giây cuối", "im lặng tới cuối phiên rồi chốt " + f"{self.chot['gia']:,}".replace(",", ".") + " đ ở khoảng 2 giây cuối")
         canh_bao(f"Bắt đầu phiên {info['ma']}. Giá sàn {r.gia_san:,} đ".replace(",", "."))
 
     def _ket_thuc(self, snap, ly_do):
@@ -291,7 +302,7 @@ class BrowserWorker(threading.Thread):
             self.csv = None
         giu_may_thuc(False)
         self.rules = None
-        msg = (f"Kết thúc phiên {phien.get('ma','')}: hạng {hang or '–'}, giá {gia:,} đ".replace(",", ".")
+        msg = (f"Kết thúc phiên {phien.get('ma','')}: hạng {hang or '–'}, giá " + f"{gia:,}".replace(",", ".") + " đ"
                if gia else f"Kết thúc phiên {phien.get('ma','')}: chưa có giá chào")
         ghi_log("Kết thúc", msg, hang != 1)
         canh_bao(msg)
@@ -342,6 +353,10 @@ class BrowserWorker(threading.Thread):
         if d.hanh_dong == "dung" and snap.con_lai_giay <= 0:
             self._ket_thuc(snap, "Hết thời gian chào giá")
             return 1.0
+        if self.chot:
+            nghi = self._nhip_chot(snap, d)
+            if nghi is not None:
+                return nghi
         if d.hanh_dong == "cho" and st.da_cham_san:
             cap_nhat(dot="do", act="Đã chạm giá sàn, chỉ theo dõi", why="Không vượt được mà không xuống dưới giá sàn")
         elif d.hanh_dong == "cho":
@@ -361,7 +376,10 @@ class BrowserWorker(threading.Thread):
         elif d.hanh_dong == "bid":
             cap_nhat(act=f"Đang chào {d.gia:,} đ…".replace(",", "."), why=d.ly_do)
             try:
-                self.page_mh.chao_gia(d.gia)
+                tre = self.page_mh.chao_gia(d.gia)
+                if self.chot and tre:
+                    self.chot["tre"] = 0.5 * self.chot["tre"] + 0.5 * tre
+                    self.chot["da_dien"] = False
                 st.so_lan_da_bid += 1
                 st.lan_bid_cuoi = time.monotonic()
                 with LOCK:
@@ -373,6 +391,65 @@ class BrowserWorker(threading.Thread):
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
         return 0.3 if gan_het else 1.0
+
+    def _nhip_chot(self, snap, d):
+        """Chốt giây cuối. Trả về thời gian nghỉ, hoặc None để cho phép luồng giữ hạng 1 bình thường chạy tiếp."""
+        c, now = self.chot, time.monotonic()
+        v = lambda n: f"{n:,}".replace(",", ".")
+        # Ước lượng giờ kết thúc theo giờ máy: mỗi lần đồng hồ trang nhảy số, giờ kết thúc ≈ lúc thấy + số giây hiện ra
+        # (giả định trang làm tròn LÊN → lấy giờ kết thúc sớm nhất có thể; sai số chỉ làm bot bấm SỚM hơn, không trễ).
+        cl = int(round(snap.con_lai_giay))
+        if c["prev"] is not None and cl < c["prev"]:
+            est = now + cl
+            c["end"] = est if c["end"] is None else min(c["end"], est)
+        c["prev"] = cl
+        end = c["end"] if c["end"] is not None else now + snap.con_lai_giay - 1
+        left = end - now
+        fire = c["tre"] + c["an_toan"]
+        if snap.gia_cua_toi is not None and snap.gia_cua_toi <= c["gia"]:
+            cap_nhat(dot="xanh", act=f"Đã ở giá chốt {v(snap.gia_cua_toi)} đ", why="Chờ hết phiên")
+            return 0.2 if left < 30 else 1.0
+        if c["giu_hang"] and left > 15 and not c["da_chot"]:
+            return None
+        if self.rules.che_do != "tu_dong":
+            if left <= 20 and not c["da_chot"]:
+                c["da_chot"] = True
+                ghi_log("Đề xuất chốt", f"bấm chào {v(c['gia'])} đ trước khi hết giờ khoảng {fire:.1f} giây", True)
+                canh_bao(f"CHỐT GIÂY CUỐI: hãy chào {v(c['gia'])} đ ngay trước khi hết giờ")
+            cap_nhat(dot="cam", act=f"Đề xuất chốt {v(c['gia'])} đ ở giây cuối", why="Chế độ đề xuất: người bấm")
+            return 0.2
+        if not c["da_dien"] and left <= 10:
+            try:
+                self.page_mh.dien_gia(c["gia"])
+                c["da_dien"] = True
+                ghi_log("Điền sẵn", f"{v(c['gia'])} đ, đã nhấn Enter kiểm tra đơn giá; chờ bấm khi còn ~{fire:.1f} giây")
+            except Exception as e:
+                ghi_log("Lỗi điền sẵn", str(e).splitlines()[0][:160], True)
+        if c["da_dien"] and not c["da_chot"] and left <= fire:
+            c["da_chot"] = True
+            con = left
+            try:
+                tre = self.page_mh.bam_chao(cho_ms=int(max(1500, fire * 1000 + 1500)))
+                with LOCK:
+                    STATE["n_bid"] += 1
+                self.st.so_lan_da_bid += 1
+                ghi_log(f"Chốt {v(c['gia'])} đ", f"bấm lúc còn ~{con:.2f} giây, hệ thống nhận sau {tre:.2f} giây")
+                canh_bao(f"Đã chốt {v(c['gia'])} đ ở giây cuối")
+            except Exception as e:
+                ghi_log("Lỗi chốt", str(e).splitlines()[0][:160], True)
+                if end - time.monotonic() > 0.5 and not c["thu_lai"]:
+                    c["thu_lai"] = True
+                    try:
+                        self.page_mh.chao_gia(c["gia"])
+                        ghi_log(f"Chốt lại {v(c['gia'])} đ", "thử lại thành công")
+                    except Exception as e2:
+                        ghi_log("Chốt lại thất bại", str(e2).splitlines()[0][:160], True)
+                        canh_bao("CHỐT GIÂY CUỐI THẤT BẠI – kiểm tra ngay")
+        if not c["da_chot"]:
+            cap_nhat(dot="xanh", act=f"Im lặng chờ chốt {v(c['gia'])} đ",
+                     why=f"Sẽ bấm khi còn khoảng {fire:.1f} giây (độ trễ ước tính {c['tre']:.1f} giây)"
+                         + (f" · còn {left:.0f} giây" if left < 120 else ""))
+        return 0.05 if left < 12 else (0.2 if left < 60 else 1.0)
 
     def run(self):
         nghi = 1.0
