@@ -208,6 +208,77 @@ class ManHinhMuaSamCong:
         self.dien_gia(gia)
         return self.bam_chao()
 
+    # ---- bấm nhanh cho Chốt giây cuối: đo sẵn vị trí nút, tới giờ chỉ gửi 1 cú click chuột (vài ms) ----
+    _JS_CHUAN_BI = """(dong) => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const nut = t => [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === t && vis(b) && !b.disabled);
+      const da_xong = document.body.innerText.includes('chào giá thành công');
+      if (dong && !da_xong) for (const b of nut('Đóng')) b.click();
+      const btn = nut('Chào giá')[0];
+      const inp = [...document.querySelectorAll('input')].find(i => (i.placeholder || '').includes('Vui lòng chào giá tại đây') && vis(i));
+      const gia_o = inp ? inp.value.replace(/,\\d+$/, '').replace(/\\D/g, '') : '';
+      if (!btn) return {ok: false, gia_o, da_xong, ly_do: 'không thấy nút Chào giá'};
+      let r = btn.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) { btn.scrollIntoView({block: 'center'}); r = btn.getBoundingClientRect(); }
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+      return {ok: true, x, y, che: !(top && (top === btn || btn.contains(top))), gia_o,
+              da_xong};
+    }"""
+
+    def chuan_bi_bam(self, dong_hop_thoai=True):
+        """Đóng hộp thoại cũ (nếu có), đo toạ độ nút 'Chào giá', đọc giá đang nằm trong ô nhập."""
+        return self.page.evaluate(self._JS_CHUAN_BI, dong_hop_thoai)
+
+    def bam_nhanh(self, cb):
+        """Bấm đúng toạ độ đã đo (sự kiện chuột thật qua CDP, không chờ kiểm tra như locator.click)."""
+        if cb and cb.get("ok") and not cb.get("che"):
+            self.page.mouse.click(cb["x"], cb["y"])
+        else:
+            self.page.get_by_role("button", name="Chào giá", exact=True).first.click(timeout=1000)
+
+    def da_chao_thanh_cong(self):
+        return bool(self.page.evaluate("() => document.body.innerText.includes('chào giá thành công')"))
+
+    def dong_thong_bao(self):
+        try:
+            self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=1500)
+        except Exception:
+            pass
+
+    MAU_GIO_DONG = (r"(?:Thời điểm|Thời gian|Giờ)\s*(?:kết thúc|đóng thầu|đóng phiên|đóng)[^\d\n]{0,40}?"
+                    r"(?:(\d{1,2}/\d{1,2}/\d{4})\s*-?\s*(\d{1,2}:\d{2}(?::\d{2})?)"
+                    r"|(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:,|-)?\s*(?:ngày\s*)?(\d{1,2}/\d{1,2}/\d{4})?)")
+
+    def doc_gio_dong(self):
+        """Tìm 'Thời điểm kết thúc/đóng ...' trên trang → epoch (giờ Việt Nam theo múi giờ máy) hoặc None."""
+        try:
+            text = self.page.locator("body").inner_text(timeout=2000)
+        except Exception:
+            return None
+        return doc_gio_dong_text(text)
+
+
+def doc_gio_dong_text(text, hom_nay=None):
+    m = re.search(ManHinhMuaSamCong.MAU_GIO_DONG, text or "", re.I)
+    if not m:
+        return None
+    ngay, gio = (m.group(1), m.group(2)) if m.group(2) else (m.group(4), m.group(3))
+    return gio_sang_epoch(gio, ngay, hom_nay)
+
+
+def gio_sang_epoch(gio, ngay=None, hom_nay=None):
+    """'10:00:00' (+ '14/12/2026') → epoch theo múi giờ của máy. Không có ngày → hôm nay."""
+    try:
+        h = [int(x) for x in gio.strip().split(":")] + [0]
+        if ngay:
+            d, mth, y = [int(x) for x in ngay.split("/")]
+        else:
+            t = hom_nay or datetime.now()
+            d, mth, y = t.day, t.month, t.year
+        return datetime(y, mth, d, h[0], h[1], h[2]).timestamp()
+    except Exception:
+        return None
+
 
 # ---------- vòng lặp chính ----------
 def chay(cfg, cho_nguoi_dung=True):

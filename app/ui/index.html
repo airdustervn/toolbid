@@ -156,7 +156,8 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <label class="f" style="font-weight:400">Tối đa (lần)<input class="t" id="maxB" value="100"></label>
         <label class="f" style="font-weight:400">Nghỉ giữa 2 lần (giây)<input class="t" id="nghi" value="1.5"></label>
         <label class="f" style="font-weight:400">“X phút cuối” = (phút)<input class="t" id="winMin" value="10"></label>
-        <label class="f" style="font-weight:400">Chốt: dư an toàn (giây)<input class="t" id="anToan" value="1.5"></label>
+        <label class="f" style="font-weight:400">Chốt: trước giờ đóng (giây)<input class="t" id="anToan" value="0.5" title="Hệ thống muasamcong nhận giá của bạn trước giờ đóng bao nhiêu giây (đã tự bù độ trễ mạng)"></label>
+        <label class="f" style="font-weight:400">Giờ đóng phiên (không bắt buộc)<input class="t" id="gioDong" placeholder="vd 10:00:00" title="Nhập nếu biết chính xác, bot sẽ canh theo giờ máy chủ muasamcong"></label>
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
     <div class="small mut" id="startHint"></div>
@@ -267,12 +268,12 @@ $('done').onclick = async () => { if ($('tgTok').value || $('tgChat').value) awa
 
 // ---------- chuẩn bị ----------
 const MODES = [['tu_dong', 'Tự động', 'Bot tự chào giá'], ['de_xuat', 'Đề xuất', 'Bot báo, bạn bấm duyệt']];
-const WINS = [['chot', 'Chốt giây cuối', 'Khuyên dùng: im lặng, chốt giá sàn ~2 giây cuối'], ['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
+const WINS = [['chot', 'Chốt giây cuối', 'Khuyên dùng: im lặng, chốt giá sàn ~0,5 giây trước giờ đóng'], ['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
 function opts(el, list, key) { $(el).innerHTML = list.map(([id, t, d]) => `<button type="button" class="opt${ui[key] === id ? ' on' : ''}" data-v="${id}"><b>${t}</b><span>${d}</span></button>`).join('');
   $(el).querySelectorAll('button').forEach(b => b.onclick = () => { ui[key] = b.dataset.v; saveUi(); opts(el, list, key); }); }
 opts('modes', MODES, 'mode'); opts('wins', WINS, 'win');
 function winHint() { $('winHint').textContent = ui.win === 'chot'
-  ? 'Bot không lộ giá suốt phiên. Còn 10 giây thì điền sẵn giá sàn, còn khoảng 2 giây thì bấm Chào giá một lần. Người chào thấp nhất trước giờ đóng sẽ thắng.'
+  ? 'Bot không lộ giá suốt phiên, tự đồng bộ giờ với máy chủ muasamcong. Còn 10 giây thì điền sẵn giá sàn, rồi bấm Chào giá để hệ thống nhận khoảng 0,5 giây trước giờ đóng (không thấy xác nhận thì bấm dự phòng). Người chào thấp nhất trước giờ đóng sẽ thắng.'
   : 'Phản ứng mỗi khi bị vượt (mất khoảng 1 giây/lần) – dễ thua người chào ở giây cuối.'; }
 document.getElementById('wins').addEventListener('click', () => setTimeout(winHint, 0)); winHint();
 $('floor').addEventListener('input', () => { const v = num($('floor').value); $('floor').value = v ? f(v) : ''; renderPrep(); });
@@ -347,7 +348,8 @@ $('startB').onclick = async () => {
   const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
     chot_cuoi_giay: Math.max(0, +$('chot').value || 0), so_lan_bid_toi_da: Math.max(1, +$('maxB').value || 100),
     khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0,
-    kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', an_toan_giay: Math.max(0.3, parseFloat(String($('anToan').value).replace(',', '.')) || 1.5)});
+    kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', truoc_gio_dong_giay: Math.min(5, Math.max(0.15, parseFloat(String($('anToan').value).replace(',', '.')) || 0.5)),
+    gio_dong: $('gioDong').value.trim()});
   if (res.ok === false) { $('startHint').textContent = res.message; return; }
   location.hash = '#run';
 };
