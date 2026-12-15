@@ -136,6 +136,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <button type="button" class="btn" id="giamBo" style="min-height:44px">Không giảm</button>
       </div>
       <div class="small mut" id="giamMsg" style="margin-top:6px"></div>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;margin-top:8px"><input type="checkbox" id="giamTuDY" style="width:20px;height:20px;accent-color:#e4002b"> Tự bấm Đồng ý khi muasamcong hỏi xác nhận giảm giá (chỉ hộp thoại nói về giảm giá, không bấm nộp hay ký số)</label>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
       <button type="button" class="btn" id="openB">Mở cửa sổ muasamcong</button>
@@ -346,6 +347,7 @@ function giamLuu(gt, kieu) {
 }
 $('giamLuu').onclick = () => { const k = $('giamKieu').value; const v = k === 'tien' ? num($('giamGt').value) : soThuc($('giamGt').value || '0'); giamLuu(v, k); };
 $('giamBo').onclick = () => giamLuu(0, $('giamKieu').value);
+$('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
   const ma = maGoi(), g = giamCua(ma);
   // Mã gói đọc được sau khi nhập: chuyển số đã nhập lúc chưa rõ gói sang gói này.
@@ -464,7 +466,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';
