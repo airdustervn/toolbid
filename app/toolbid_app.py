@@ -34,6 +34,7 @@ from engine import Rules, Snapshot, State, quyet_dinh
 from bot import ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
 import hsdt
+import xac_nhan_giam
 from license import License
 import phan_tich_gia as PTG
 import base64
@@ -78,6 +79,7 @@ def ghi_json(name, obj):
 
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
+SETTINGS.setdefault("tu_dong_y_giam_gia", True)      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
 SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
 (DATA / "phan_tich").mkdir(exist_ok=True)
 HISTORY = doc_json("lich_su.json", [])
@@ -346,6 +348,18 @@ class BrowserWorker(threading.Thread):
             except Exception:
                 continue
         return None
+
+    def _dong_y_giam_gia(self):
+        """Hộp thoại "đồng ý giảm giá" của muasamcong: bấm Đồng ý nếu người dùng bật chế độ này."""
+        if not SETTINGS.get("tu_dong_y_giam_gia"):
+            return
+        for pg in list(self.ctx.pages if self.ctx else []):
+            try:
+                da = xac_nhan_giam.thu_bam(pg)
+            except Exception:
+                continue
+            if da:
+                ghi_log("Đồng ý giảm giá", "Tool Bid đã bấm Đồng ý: " + da)
 
     def _thong_tin_goi(self, mh, snap):
         try:
@@ -761,6 +775,7 @@ class BrowserWorker(threading.Thread):
                 else:
                     nghi = 1.0
                     if self.ctx:
+                        self._dong_y_giam_gia()
                         mh, snap = self._tim_tab_chao_gia()
                         cap_nhat(detected=self._thong_tin_goi(mh, snap) if mh else None)
                         if mh:
@@ -902,7 +917,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/mode":
             cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
         elif p == "/api/settings":
-            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich"):
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia"):
                 if k in b:
                     SETTINGS[k] = b[k]
             if "telegram" in b:
