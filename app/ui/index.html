@@ -102,7 +102,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       <label class="f">Mã bản quyền<input class="t" id="key" style="text-align:left;letter-spacing:2px;font-size:20px;min-height:52px;text-transform:uppercase" placeholder="TB-XXXX-XXXX-XXXX" autocomplete="off"></label>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn red" id="actB">Kích hoạt</button><button type="button" class="btn" id="refB">Kiểm tra lại với máy chủ</button><span class="small" id="actMsg"></span></div>
       <label class="f">Tên doanh nghiệp (hiện trên báo cáo phiên)<input class="t" id="cty" style="text-align:left"></label>
-      <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="reqPt" style="width:20px;height:20px;accent-color:#e4002b"> Bắt buộc tải file phân tích giá trước khi bật bot (khuyên dùng)</label>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="reqPt" style="width:20px;height:20px;accent-color:#e4002b"> Bắt buộc tải file phân tích giá trước khi bật bot (không bắt buộc: bỏ trống thì bot chạy theo giá sàn bạn nhập)</label>
       <button type="button" class="btn" style="align-self:flex-start" id="go2">Tiếp tục</button>
     </div>
     <div class="pane" id="p2">
@@ -156,7 +156,8 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <label class="f" style="font-weight:400">Tối đa (lần)<input class="t" id="maxB" value="100"></label>
         <label class="f" style="font-weight:400">Nghỉ giữa 2 lần (giây)<input class="t" id="nghi" value="1.5"></label>
         <label class="f" style="font-weight:400">“X phút cuối” = (phút)<input class="t" id="winMin" value="10"></label>
-        <label class="f" style="font-weight:400">Chốt: dư an toàn (giây)<input class="t" id="anToan" value="1.5"></label>
+        <label class="f" style="font-weight:400">Chốt: trước giờ đóng (giây)<input class="t" id="anToan" value="0.5" title="Hệ thống muasamcong nhận giá của bạn trước giờ đóng bao nhiêu giây (đã tự bù độ trễ mạng)"></label>
+        <label class="f" style="font-weight:400">Giờ đóng phiên (không bắt buộc)<input class="t" id="gioDong" placeholder="vd 10:00:00" title="Nhập nếu biết chính xác, bot sẽ canh theo giờ máy chủ muasamcong"></label>
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
     <div class="small mut" id="startHint"></div>
@@ -267,12 +268,12 @@ $('done').onclick = async () => { if ($('tgTok').value || $('tgChat').value) awa
 
 // ---------- chuẩn bị ----------
 const MODES = [['tu_dong', 'Tự động', 'Bot tự chào giá'], ['de_xuat', 'Đề xuất', 'Bot báo, bạn bấm duyệt']];
-const WINS = [['chot', 'Chốt giây cuối', 'Khuyên dùng: im lặng, chốt giá sàn ~2 giây cuối'], ['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
+const WINS = [['chot', 'Chốt giây cuối', 'Khuyên dùng: im lặng, chốt giá sàn ~0,5 giây trước giờ đóng'], ['all', 'Suốt phiên', 'Luôn giữ hạng 1'], ['last', 'X phút cuối', 'Im lặng tới gần hết giờ']];
 function opts(el, list, key) { $(el).innerHTML = list.map(([id, t, d]) => `<button type="button" class="opt${ui[key] === id ? ' on' : ''}" data-v="${id}"><b>${t}</b><span>${d}</span></button>`).join('');
   $(el).querySelectorAll('button').forEach(b => b.onclick = () => { ui[key] = b.dataset.v; saveUi(); opts(el, list, key); }); }
 opts('modes', MODES, 'mode'); opts('wins', WINS, 'win');
 function winHint() { $('winHint').textContent = ui.win === 'chot'
-  ? 'Bot không lộ giá suốt phiên. Còn 10 giây thì điền sẵn giá sàn, còn khoảng 2 giây thì bấm Chào giá một lần. Người chào thấp nhất trước giờ đóng sẽ thắng.'
+  ? 'Bot không lộ giá suốt phiên, tự đồng bộ giờ với máy chủ muasamcong. Còn 10 giây thì điền sẵn giá sàn, rồi bấm Chào giá để hệ thống nhận khoảng 0,5 giây trước giờ đóng (không thấy xác nhận thì bấm dự phòng). Người chào thấp nhất trước giờ đóng sẽ thắng.'
   : 'Phản ứng mỗi khi bị vượt (mất khoảng 1 giây/lần) – dễ thua người chào ở giây cuối.'; }
 document.getElementById('wins').addEventListener('click', () => setTimeout(winHint, 0)); winHint();
 $('floor').addEventListener('input', () => { const v = num($('floor').value); $('floor').value = v ? f(v) : ''; renderPrep(); });
@@ -290,7 +291,7 @@ $('ptFile').onchange = () => {
 };
 function renderPt(d) {
   const pt = S && S.phan_tich;
-  if (!pt) { $('ptBody').innerHTML = S && S.settings.bat_buoc_phan_tich !== false && !S.demo
+  if (!pt) { $('ptBody').innerHTML = S && S.settings.bat_buoc_phan_tich === true && !S.demo
       ? 'Chưa có file phân tích giá. <b>Bắt buộc</b> trước khi bật bot: tải file mẫu, điền giá vốn, chi phí, thuế, lãi tối thiểu rồi tải lên.'
       : 'Chưa có file phân tích giá: bot sẽ chỉ dựa vào giá sàn bạn nhập tay.'; return; }
   const sai = pt.ma && d && d.ma && pt.ma.trim().toUpperCase() !== d.ma.trim().toUpperCase();
@@ -308,6 +309,19 @@ function renderPt(d) {
     <button type="button" class="btn" id="ptClear" style="min-height:34px;margin-top:8px;font-size:13px">Bỏ file này</button>`;
   $('ptClear').onclick = async () => { await api('cost/clear', {}); S.phan_tich = null; renderPrep(); };
 }
+function cardHsdt(h) {
+  const o = (k, v) => `<div><div class="k">${k}</div><div style="font-weight:700">${v}</div></div>`;
+  const ng = n => n == null ? '<span class="mut">trống</span>' : n + ' ngày';
+  const viec = h.viec_can_lam || [];
+  return `<div class="k">Đang lập hồ sơ dự thầu (e-HSDT) · Tool Bid chỉ đọc, không điền và không nộp hộ</div>
+    <div style="font-weight:800;font-size:19px">${esc(h.ma || '')}</div><div class="small mut">${esc(h.ten_goi || '')}</div>
+    <div class="small mut">${esc(h.chu_dau_tu || '')} · ${esc(h.hinh_thuc || '')} · ${esc(h.phuong_thuc || '')}</div>
+    <div class="g3" style="margin-top:12px">${o('Hạn nộp', esc(h.han_nop || ''))}${o('Còn lại', h.con_lai != null ? (h.con_lai >= 86400 ? Math.floor(h.con_lai / 86400) + ' ngày ' : '') + hms(h.con_lai % 86400) : '?')}${o('Nhà thầu', esc(h.ten_nha_thau || ''))}</div>
+    <div class="g3" style="margin-top:10px">${o('Giá dự thầu', h.gia_du_thau ? f(h.gia_du_thau) + ' đ' : '<span class="mut">trống</span>')}${o('Giảm giá', h.ty_le_giam ? esc(h.ty_le_giam) + '%' : '<span class="mut">không</span>')}${o('Giá sau giảm', h.gia_sau_giam ? f(h.gia_sau_giam) + ' đ' : '<span class="mut">trống</span>')}</div>
+    <div class="g3" style="margin-top:10px">${o('Hiệu lực e-HSDT', ng(h.hieu_luc) + (h.hieu_luc_min ? ` <span class="small mut">(tối thiểu ${h.hieu_luc_min})</span>` : ''))}${o('Bảo đảm dự thầu', h.bao_dam ? f(h.bao_dam) + ' đ' : '<span class="mut">trống</span>')}${o('Hiệu lực bảo đảm', ng(h.hieu_luc_bd) + (h.hieu_luc_bd_min ? ` <span class="small mut">(tối thiểu ${h.hieu_luc_bd_min})</span>` : ''))}</div>
+    <div style="margin-top:12px">${viec.length ? '<div class="k">Còn thiếu trước khi Lập e-HSDT</div>' + viec.map(x => `<div class="warn">• ${esc(x)}</div>`).join('') : '<div style="font-weight:700">Đã đủ các mục Tool Bid kiểm tra. Bạn tự bấm Lập e-HSDT và ký số.</div>'}</div>
+    <div class="small mut" style="margin-top:8px">Gói nộp hồ sơ, không có phiên chào giá trực tuyến: bot chào giá không dùng cho gói này.</div>`;
+}
 function renderPrep() {
   const d = S && S.detected, b = S ? S.browser : 'dong';
   const st = [
@@ -322,6 +336,7 @@ function renderPrep() {
   $('openB').textContent = b === 'mo' ? 'Hiện cửa sổ muasamcong' : 'Mở cửa sổ muasamcong';
   $('pkg').innerHTML = d ? `<div class="k">Gói thầu trên tab Chào giá</div><div style="font-weight:800;font-size:19px">${esc(d.ma || 'Chưa đọc được mã TBMT')}</div><div class="small mut">${esc(d.tieu_de)}${d.nhieu_lo ? ' · <b style="color:#e4002b">gói nhiều lô: chưa hỗ trợ</b>' : ''}</div>
     <div class="g3" style="margin-top:12px"><div><div class="k">Giá trần</div><div class="v">${f(d.gia_tran)}</div></div><div><div class="k">Bước giá</div><div class="v">${f(d.buoc_gia)}</div></div><div><div class="k">Còn lại</div><div class="v">${hms(d.con_lai)}</div></div></div>`
+    : (S && S.hsdt) ? cardHsdt(S.hsdt)
     : '<div class="k">Gói thầu</div><div class="mut">Chưa thấy tab Chào giá. Mở đúng gói trong cửa sổ muasamcong của Tool Bid.</div>';
   renderPt(d);
   const pt = S && S.phan_tich;
@@ -334,7 +349,7 @@ function renderPrep() {
     $('pv').innerHTML = floor > d.gia_tran ? '<b class="r">Giá sàn cao hơn giá trần</b>' : `${duoiLai ? `<span><b class="r">Giá bạn nhập thấp hơn giá còn lãi: bot dùng ${f(floor)} đ</b></span>` : ''}<span>Giá thấp nhất bot được chào: <b class="r">${f(low)} đ</b></span><span>Hạ được tối đa <b>${n} bước</b> (−${(n * d.buoc_gia / d.gia_tran * 100).toFixed(1).replace('.', ',')}%)</span>${laiLow ? `<span>Lãi nếu trúng ở giá đó: <b>${f(laiLow.lai)} đ (${(laiLow.ty_le * 100).toFixed(1).replace('.', ',')}%)</b></span>` : ''}`;
   } else $('pv').innerHTML = '<span>Nhập giá sàn để xem bot được hạ tới đâu.</span>';
   const lic = S && S.license && S.license.valid;
-  const canPt = S.settings.bat_buoc_phan_tich !== false && !S.demo;
+  const canPt = S.settings.bat_buoc_phan_tich === true && !S.demo;
   const ptLoi = pt && d && ((pt.ma && d.ma && pt.ma.trim().toUpperCase() !== d.ma.trim().toUpperCase()) || pt.gia_san_co_lai > d.gia_tran);
   const ok = lic && d && floor && floor <= d.gia_tran && !d.nhieu_lo && !(canPt && !pt) && !ptLoi;
   $('startB').disabled = !ok;
@@ -347,7 +362,8 @@ $('startB').onclick = async () => {
   const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
     chot_cuoi_giay: Math.max(0, +$('chot').value || 0), so_lan_bid_toi_da: Math.max(1, +$('maxB').value || 100),
     khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0,
-    kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', an_toan_giay: Math.max(0.3, parseFloat(String($('anToan').value).replace(',', '.')) || 1.5)});
+    kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', truoc_gio_dong_giay: Math.min(5, Math.max(0.15, parseFloat(String($('anToan').value).replace(',', '.')) || 0.5)),
+    gio_dong: $('gioDong').value.trim()});
   if (res.ok === false) { $('startHint').textContent = res.message; return; }
   location.hash = '#run';
 };
@@ -400,7 +416,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich !== false; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';

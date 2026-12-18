@@ -65,22 +65,25 @@ const DUR = +(q.get('dur') || 60), TRAN = +(q.get('tran') || 260000000), BUOC = 
       SAN_DT = +(q.get('san_doi_thu') || 250000000), NHIP = +(q.get('nhip') || 3), KL = 5,
       TRE = +(q.get('tre') || 0),            // độ trễ mạng giả lập (ms) giữa bấm và hệ thống ghi nhận
       BAN = +(q.get('ban_cuoi') || 0),       // đối thủ B bắn giá sàn của họ khi còn BAN giây
-      SAN_B = +(q.get('san_b') || 0);
-const end = Date.now() + DUR * 1000, bids = [];
+      SAN_B = +(q.get('san_b') || 0),
+      SKEW = +(q.get('skew') || 0),          // giờ máy chủ − giờ trình duyệt (ms), để thử đồng bộ giờ
+      DH_MAY = q.get('dh') === 'may';        // đồng hồ trang tính theo giờ trình duyệt (sai) thay vì giờ máy chủ
+const now = () => Date.now() + SKEW, nowTrang = () => DH_MAY ? Date.now() : now();
+const end = q.get('dong') ? +q.get('dong') : now() + DUR * 1000, bids = [];
 const f = n => n.toLocaleString('vi-VN'), $ = id => document.getElementById(id);
 let daKiemTra = null;
 function rank() { const c = {}; for (const b of bids) c[b.ai] = b; return Object.values(c).sort((a, b) => a.gia - b.gia || a.t - b.t); }
 const giaCua = ai => (rank().find(b => b.ai === ai) || {}).gia ?? null;
 const hangCua = ai => { const i = rank().findIndex(b => b.ai === ai); return i < 0 ? null : i + 1; };
-const left = () => Math.max(0, (end - Date.now()) / 1000);
+const left = () => Math.max(0, (end - now()) / 1000), leftTrang = () => Math.max(0, (end - nowTrang()) / 1000);
 function chao(ai, gia) {
   if (left() <= 0) return 'Đã hết thời gian chào giá';
   if (!(gia > 0) || gia > TRAN) return 'Giá chào không hợp lệ hoặc vượt giá trần';
   const cu = giaCua(ai); if (cu !== null && gia > cu - BUOC) return 'Giá chào mới phải thấp hơn giá hiện tại ít nhất 1 bước giá';
-  bids.push({ai, gia, t: Date.now()}); return null;
+  bids.push({ai, gia, t: now()}); return null;
 }
 function ve() {
-  const s = Math.ceil(left()), p = x => String(x).padStart(2, '0');
+  const s = Math.ceil(leftTrang()), p = x => String(x).padStart(2, '0');
   $('d').textContent = p(s / 86400 | 0); $('h').textContent = p(s % 86400 / 3600 | 0); $('m').textContent = p(s % 3600 / 60 | 0); $('s').textContent = p(s % 60);
   const r = rank(); $('low').textContent = r.length ? f(r[0].gia) : f(TRAN);
   $('upd').textContent = r.length ? new Date(r[0].t).toLocaleTimeString('vi-VN') : '-';
@@ -90,9 +93,10 @@ function ve() {
 }
 $('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
 $('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
-let dangGui = false;
+let dangGui = false, matLanDau = q.get('mat_lan_dau') === '1';   // giả lập lần bấm đầu bị rớt mạng
 $('btn-chao').onclick = () => {
   if ($('modal').style.display === 'block' || dangGui) return;
+  if (matLanDau) { matLanDau = false; return; }
   const gia = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, '');
   const kt = daKiemTra === gia;
   dangGui = true;
@@ -109,7 +113,7 @@ $('btn-ls').onclick = () => { $('ls').innerHTML = '<tr><th>Lần</th><th>Thời 
 $('btn-dong-ls').onclick = () => $('hist').style.display = 'none';
 chao('Đối thủ', TRAN - 2 * BUOC);
 setInterval(() => { if (left() <= 0 || hangCua('Đối thủ') === 1) return; const m = rank()[0].gia - BUOC; if (m >= SAN_DT) chao('Đối thủ', m); ve(); }, NHIP * 1000);
-if (BAN && SAN_B) setTimeout(() => { const g = TRAN - Math.floor((TRAN - SAN_B) / BUOC) * BUOC; chao('Đối thủ B', g); ve(); }, (DUR - BAN) * 1000);
+if (BAN && SAN_B) setTimeout(() => { const g = TRAN - Math.floor((TRAN - SAN_B) / BUOC) * BUOC; chao('Đối thủ B', g); ve(); }, end - now() - BAN * 1000);
 window.__ketQua = () => rank().map(b => ({ai: b.ai, gia: b.gia, con_lai: +((end - b.t) / 1000).toFixed(2)}));
 setInterval(ve, 250); ve();
 </script>

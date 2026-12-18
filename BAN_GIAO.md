@@ -1,9 +1,9 @@
-# Tool Bid – bàn giao để làm tiếp (cập nhật 14/12/2026, bản 1.3.0)
+# Tool Bid – bàn giao để làm tiếp (cập nhật 14/12/2026, bản 1.4.0)
 
 ## Tool Bid là gì
 Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuyến rút gọn** trên muasamcong và **tự chào giá** theo quy luật (giá sàn, giảm k bước, chạy suốt phiên / X phút cuối, chốt cuối, chế độ Đề xuất). Bán theo **mã bản quyền**.
 
-## Trạng thái hiện tại – bản 1.3.0
+## Trạng thái hiện tại – bản 1.4.0
 | Phần | Tình trạng |
 |---|---|
 | Phần mềm (giao diện 4 màn hình, bot, lịch sử, Telegram) | Xong, đã chạy trọn phiên trên trang giả lập |
@@ -12,6 +12,7 @@ Phần mềm Windows cho nhà thầu: theo dõi phiên **chào giá trực tuy�
 | Trang quản trị bản quyền | Xong (`admin/QuanTri_BanQuyen_ToolBid.html`) |
 | Phân tích giá Excel (giá thấp nhất còn lãi) | Xong (bản 1.2.0). File mẫu `app/ui/mau_phan_tich_gia.xlsx`; công thức trong `app/phan_tich_gia.py`. Mặc định bắt buộc có file trước khi bật bot; bot không bao giờ chào dưới giá còn lãi; chặn khi giá trần không có lãi hoặc file của gói khác. Đã kiểm thử 5 trường hợp trên trang giả lập |
 | Chế độ Chốt giây cuối | Xong (bản 1.3.0), là mặc định. Lý do: phiên thật 14/12/2026 cả 3 người đứng đầu đều chào trong 7 giây cuối, người thắng ở 59,45 giây; kiểu phản ứng mỗi lần bị vượt (~1 giây/lần) sẽ luôn thua. Cách chạy: im lặng suốt phiên; còn 10 giây thì điền sẵn giá chốt (= giá sàn hiệu lực gồm giá còn lãi, làm tròn lên theo bước giá) + Enter; bấm Chào giá khi còn (độ trễ ước tính + dư an toàn 1,5 giây); lỗi thì thử lại 1 lần. Giờ kết thúc ước lượng theo đồng hồ máy từ lúc đồng hồ trang nhảy số. Mã: `_nhip_chot` trong `toolbid_app.py`, `dien_gia`/`bam_chao` trong `bot.py`. Đã thử trên trang giả lập có đối thủ bắn ở 0,5–0,6 giây cuối (tham số `tre`, `ban_cuoi`, `san_b`): sàn thấp hơn đối thủ → thắng; cao hơn → hạng 2, không chào dưới sàn; độ trễ 0,8 giây vẫn kịp |
+| Chốt giây cuối chính xác 0,x giây | Bản 1.4.0. (1) Đồng bộ giờ với máy chủ muasamcong (`app/dong_ho.py`): hỏi HEAD lấy header `Date`, canh từng lần hỏi đúng lúc máy chủ nhảy giây, giao các khoảng → sai số thường ±10–40 ms; đo lại khi còn 75 giây, dừng hỏi khi còn 8 giây. (2) Giờ đóng phiên: ưu tiên ô *Giờ đóng phiên* nhập tay hoặc dòng 'Thời điểm kết thúc/đóng…' trên trang (quy đổi theo giờ máy chủ); không có thì lấy đồng hồ trang (giao khoảng mỗi lần đọc) rồi làm tròn phút theo giờ máy chủ. Giờ nhập lệch đồng hồ trang quá −1,5/+1,2 giây thì bỏ qua. (3) Bấm: còn 10 giây điền sẵn + Enter, còn 4 giây kiểm tra lại ô giá, rồi chờ chính xác (ngủ + quay vòng ms cuối) và bấm bằng 1 cú click chuột vào toạ độ đã đo sẵn, để hệ thống nhận trước giờ đóng *Chốt: trước giờ đóng* giây (mặc định 0,5; đã trừ độ trễ mạng 1 chiều). (4) Không thấy 'chào giá thành công' sau max(0,3 s; 2×độ trễ + 0,2 s) thì bấm dự phòng (tối đa 3 lần) nếu còn kịp. (5) Chrome chạy với cờ tắt ru ngủ tab nền. Mã: `_gio_dong`, `_nhip_chot`, `_ban_chot` trong `toolbid_app.py`; `chuan_bi_bam`/`bam_nhanh` trong `bot.py`. Trang giả lập có thêm tham số `dong` (giờ đóng, ms), `skew` (giờ máy chủ lệch trình duyệt), `dh=may` (đồng hồ trang chạy theo giờ trình duyệt), `mat_lan_dau=1` (rớt lần bấm đầu). Đã thử: hệ thống nhận ở 0,50 / 0,44 / 0,41 / 0,26 / 0,25 giây trước giờ đóng với các mức lệch giờ +0,73 / −1,37 s, trễ 40–150 ms, có rớt lần bấm đầu |
 | Bộ cài .exe | Tự đóng gói bằng GitHub Actions, bản 1.3.0 đã build thành công (14/12/2026). **Chưa cài thử trên Windows thật** |
 
 ## Nơi lưu
@@ -65,7 +66,7 @@ ToolBid/
 
 ## Việc tiếp theo
 1. Cài `ToolBid_Setup_1.3.0.exe` trên một máy Windows, tạo mã gói Dùng thử ở trang quản trị, kích hoạt, kiểm tra máy hiện trong "Máy đã kích hoạt".
-2. Chạy một phiên thật trên muasamcong ở chế độ **Đề xuất** để xác nhận bot đọc đúng giá, hạng và đồng hồ; với Chốt giây cuối, xem nhật ký phiên dòng "hệ thống nhận sau X giây" để chỉnh ô "Chốt: dư an toàn" (nếu độ trễ thật > 1 giây thì tăng lên 2); chỉnh nhãn đọc trong `app/bot.py` (lớp `ManHinhMuaSamCong`) nếu giao diện thật khác video.
+2. Chạy một phiên thật trên muasamcong ở chế độ **Đề xuất** để xác nhận bot đọc đúng giá, hạng và đồng hồ; với Chốt giây cuối, xem nhật ký dòng "Giờ đóng phiên" (lệch giờ, sai số, độ trễ mạng) và dòng "Chốt …" (bấm lúc còn X giây, ước tính hệ thống nhận lúc còn Y giây), đối chiếu với "Thời gian chào giá cuối cùng" trong bảng kết quả để chỉnh ô "Chốt: trước giờ đóng"; nếu trang có dòng ghi giờ kết thúc, chỉnh mẫu `MAU_GIO_DONG` trong `bot.py`; chỉnh nhãn đọc trong `app/bot.py` (lớp `ManHinhMuaSamCong`) nếu giao diện thật khác video.
 3. Hỗ trợ gói chia nhiều lô (mỗi lô một ô giá, nút chào riêng).
 4. Cảnh báo qua Zalo OA (hiện dùng Telegram).
 5. Ký số mã (code signing) cho file .exe để bỏ cảnh báo SmartScreen.
