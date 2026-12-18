@@ -128,12 +128,16 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
     <div><h1>Chuẩn bị phiên</h1><div class="mut">Làm các bước trong cửa sổ muasamcong của Tool Bid.</div></div>
     <div class="rule" id="steps"></div>
     <div class="card" id="giamBox">
-      <div class="k">Giảm giá cho gói <span id="giamMa">này</span> · bạn tự nhập, lưu riêng theo mã gói</div>
+      <div class="k">Giảm giá, giá thấp nhất và bước giảm cho gói <span id="giamMa">này</span> · bạn tự nhập, lưu riêng theo mã gói</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
         <input class="t" id="giamGt" inputmode="decimal" placeholder="0" style="width:150px">
         <select id="giamKieu" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px"><option value="pt">% (tỷ lệ)</option><option value="tien">đồng</option></select>
         <button type="button" class="btn" id="giamLuu" style="min-height:44px">Lưu</button>
         <button type="button" class="btn" id="giamBo" style="min-height:44px">Không giảm</button>
+      </div>
+      <div class="g2" style="margin-top:10px;gap:8px">
+        <label class="f" style="font-weight:400">Giá thấp nhất cho gói này (đồng)<input class="t" id="giamSan" inputmode="numeric" placeholder="vd 251.000.000"></label>
+        <label class="f" style="font-weight:400">Bước giảm mỗi lần (đồng)<input class="t" id="giamBuoc" inputmode="numeric" placeholder="để trống = 1 bước của phiên"></label>
       </div>
       <div class="small mut" id="giamMsg" style="margin-top:6px"></div>
       <label style="display:flex;gap:10px;align-items:center;font-size:14px;margin-top:8px"><input type="checkbox" id="giamTuDY" style="width:20px;height:20px;accent-color:#e4002b"> Tự bấm Đồng ý khi muasamcong hỏi xác nhận giảm giá (chỉ hộp thoại nói về giảm giá, không bấm nộp hay ký số)</label>
@@ -325,7 +329,7 @@ function cardHsdt(h) {
   const o = (k, v) => `<div><div class="k">${k}</div><div style="font-weight:700">${v}</div></div>`;
   const ng = n => n == null ? '<span class="mut">trống</span>' : n + ' ngày';
   const g = giamCua(String(h.ma || '').trim().toUpperCase()), lech = giamLech(h, g);
-  const viec = (h.viec_can_lam || []).concat(lech ? [lech] : g ? [] : ['Chưa nhập giảm giá cho gói này trong Tool Bid (ô Giảm giá bên trên).']);
+  const viec = (h.viec_can_lam || []).concat(lech ? [lech] : g && g.gt != null ? [] : ['Chưa nhập giảm giá cho gói này trong Tool Bid (ô Giảm giá bên trên).']);
   return `<div class="k">Đang lập hồ sơ dự thầu (e-HSDT) · Tool Bid chỉ đọc, không điền và không nộp hộ</div>
     <div style="font-weight:800;font-size:19px">${esc(h.ma || '')}</div><div class="small mut">${esc(h.ten_goi || '')}</div>
     <div class="small mut">${esc(h.chu_dau_tu || '')} · ${esc(h.hinh_thuc || '')} · ${esc(h.phuong_thuc || '')}</div>
@@ -339,13 +343,17 @@ function cardHsdt(h) {
 const maGoi = () => { const m = (S && ((S.detected && S.detected.ma) || (S.hsdt && S.hsdt.ma))) || ''; return String(m).trim().toUpperCase(); };
 const giamCua = ma => ui.giam[ma || ''] || null;
 const soThuc = s => { const x = parseFloat(String(s).trim().replace(',', '.')); return isFinite(x) ? x : NaN; };
-const giamTxt = g => !g ? '' : g.gt === 0 ? 'không giảm giá' : g.kieu === 'tien' ? 'giảm ' + f(g.gt) + ' đ' : 'giảm ' + String(g.gt).replace('.', ',') + '%';
+const giamTxt = g => !g || g.gt == null ? '' : g.gt === 0 ? 'không giảm giá' : g.kieu === 'tien' ? 'giảm ' + f(g.gt) + ' đ' : 'giảm ' + String(g.gt).replace('.', ',') + '%';
 function giamLuu(gt, kieu) {
-  const ma = maGoi();
-  if (!(gt >= 0) || (kieu === 'pt' && gt >= 100)) { $('giamMsg').innerHTML = '<span class="warn">Số giảm giá không hợp lệ.</span>'; return; }
-  ui.giam[ma] = {gt, kieu, luc: new Date().toISOString().slice(0, 16)}; saveUi(); giamBox.ma = null; renderPrep();
+  const ma = maGoi(), san = num($('giamSan').value) || 0, buoc = num($('giamBuoc').value) || 0, d = S && S.detected;
+  if (gt != null && (!(gt >= 0) || (kieu === 'pt' && gt >= 100))) { $('giamMsg').innerHTML = '<span class="warn">Số giảm giá không hợp lệ.</span>'; return; }
+  if (san && d && d.gia_tran && san > d.gia_tran) { $('giamMsg').innerHTML = '<span class="warn">Giá thấp nhất cao hơn giá trần ' + f(d.gia_tran) + ' đ.</span>'; return; }
+  ui.giam[ma] = {gt, kieu, san, buoc, luc: new Date().toISOString().slice(0, 16)}; saveUi();
+  if (san) $('floor').value = f(san);
+  giamBox.ma = null; renderPrep();
 }
-$('giamLuu').onclick = () => { const k = $('giamKieu').value; const v = k === 'tien' ? num($('giamGt').value) : soThuc($('giamGt').value || '0'); giamLuu(v, k); };
+$('giamLuu').onclick = () => { const k = $('giamKieu').value, raw = $('giamGt').value.trim();
+  giamLuu(raw === '' ? null : k === 'tien' ? num(raw) : soThuc(raw), k); };
 $('giamBo').onclick = () => giamLuu(0, $('giamKieu').value);
 $('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
@@ -353,10 +361,16 @@ function giamBox() {
   // Mã gói đọc được sau khi nhập: chuyển số đã nhập lúc chưa rõ gói sang gói này.
   if (ma && !g && ui.giam['']) { ui.giam[ma] = ui.giam['']; delete ui.giam['']; saveUi(); return giamBox(); }
   $('giamMa').textContent = ma || 'này';
-  if (giamBox.ma !== ma) { giamBox.ma = ma; $('giamGt').value = g ? (g.kieu === 'tien' ? f(g.gt) : String(g.gt).replace('.', ',')) : ''; $('giamKieu').value = g ? g.kieu : 'pt'; }
+  if (giamBox.ma !== ma) { giamBox.ma = ma;
+    $('giamGt').value = g && g.gt != null ? (g.kieu === 'tien' ? f(g.gt) : String(g.gt).replace('.', ',')) : ''; $('giamKieu').value = g ? g.kieu : 'pt';
+    $('giamSan').value = g && g.san ? f(g.san) : ''; $('giamBuoc').value = g && g.buoc ? f(g.buoc) : '';
+    if (g && g.san) $('floor').value = f(g.san); }
   const h = S && S.hsdt, d = S && S.detected;
-  let msg = g ? `Đã lưu: <b>${giamTxt(g)}</b>${ma ? '' : ' (chưa đọc được mã gói, Tool Bid gán vào gói khi mở đúng gói)'}.` : 'Chưa nhập. Nhập 0 hoặc bấm Không giảm nếu gói này không giảm giá.';
-  if (g && g.kieu === 'pt' && g.gt > 0) { const goc = (h && h.gia_du_thau) || (d && d.gia_tran);
+  const phan = g ? [giamTxt(g) && `<b>${giamTxt(g)}</b>`, g.san && `giá thấp nhất <b>${f(g.san)} đ</b>`, g.buoc && `mỗi lần giảm <b>${f(g.buoc)} đ</b>`].filter(Boolean) : [];
+  let msg = phan.length ? `Đã lưu: ${phan.join(', ')}${ma ? '' : ' (chưa đọc được mã gói, Tool Bid gán vào gói khi mở đúng gói)'}.` : 'Chưa nhập. Nhập 0 hoặc bấm Không giảm nếu gói này không giảm giá.';
+  if (g && g.gt == null) msg += ' Chưa nhập mức giảm giá.';
+  if (g && g.buoc && d && d.buoc_gia && g.buoc % d.buoc_gia) msg += ` <span class="warn">Bước giá của phiên là ${f(d.buoc_gia)} đ: mỗi lần bot giảm ${f(Math.ceil(g.buoc / d.buoc_gia) * d.buoc_gia)} đ cho khớp lưới giá.</span>`;
+  if (g && g.gt != null && g.kieu === 'pt' && g.gt > 0) { const goc = (h && h.gia_du_thau) || (d && d.gia_tran);
     if (goc) msg += ` ${h && h.gia_du_thau ? 'Giá dự thầu' : 'Giá trần'} ${f(goc)} đ → sau giảm ${f(Math.round(goc * (1 - g.gt / 100)))} đ.`; }
   const lech = giamLech(h, g);
   if (lech) msg += `<div class="warn">${esc(lech)}</div>`;
@@ -364,7 +378,7 @@ function giamBox() {
   return g;
 }
 function giamLech(h, g) {
-  if (!h || !g) return '';
+  if (!h || !g || g.gt == null) return '';
   const tren = soThuc(h.ty_le_giam || '0') || 0;
   if (g.kieu === 'pt' && Math.abs(tren - g.gt) > 1e-9) return `Ô Tỷ lệ giảm giá trên muasamcong đang là ${String(tren).replace('.', ',')}%, khác số bạn nhập (${String(g.gt).replace('.', ',')}%).`;
   if (g.kieu === 'tien' && h.gia_du_thau && h.gia_sau_giam && Math.abs(h.gia_du_thau - h.gia_sau_giam - g.gt) > 1) return `Trên muasamcong đang giảm ${f(h.gia_du_thau - h.gia_sau_giam)} đ, khác số bạn nhập (${f(g.gt)} đ).`;
@@ -372,7 +386,7 @@ function giamLech(h, g) {
 }
 function renderPrep() {
   const d = S && S.detected, b = S ? S.browser : 'dong';
-  const gg = giamBox();
+  const g0 = giamBox(), gg = g0 && g0.gt != null ? g0 : null;
   const st = [
     [b === 'mo' || !!d, 'Mở cửa sổ muasamcong của Tool Bid', b === 'dang_mo' ? 'Đang mở…' : b === 'mo' ? 'Cửa sổ đang mở' : 'Bấm nút bên dưới', false],
     [ui.manual[0] || !!d, 'Đăng nhập tài khoản nhà thầu', 'Bạn tự đăng nhập. Bấm vào ô số để đánh dấu đã xong', 0],
@@ -393,10 +407,11 @@ function renderPrep() {
   let floor = num($('floor').value);
   const duoiLai = pt && floor && floor < pt.gia_san_co_lai;
   if (duoiLai) floor = pt.gia_san_co_lai;
+  const bg = buocBot(d);
   if (d && floor) {
-    const n = Math.max(0, Math.floor((d.gia_tran - floor) / d.buoc_gia));
+    const n = Math.max(0, Math.floor((d.gia_tran - floor) / d.buoc_gia)), nb = Math.floor((d.gia_tran - floor) / bg);
     const low = d.gia_tran - n * d.buoc_gia, laiLow = pt ? laiTai(pt, low) : null;
-    $('pv').innerHTML = floor > d.gia_tran ? '<b class="r">Giá sàn cao hơn giá trần</b>' : `${duoiLai ? `<span><b class="r">Giá bạn nhập thấp hơn giá còn lãi: bot dùng ${f(floor)} đ</b></span>` : ''}<span>Giá thấp nhất bot được chào: <b class="r">${f(low)} đ</b></span><span>Hạ được tối đa <b>${n} bước</b> (−${(n * d.buoc_gia / d.gia_tran * 100).toFixed(1).replace('.', ',')}%)</span>${laiLow ? `<span>Lãi nếu trúng ở giá đó: <b>${f(laiLow.lai)} đ (${(laiLow.ty_le * 100).toFixed(1).replace('.', ',')}%)</b></span>` : ''}`;
+    $('pv').innerHTML = floor > d.gia_tran ? '<b class="r">Giá sàn cao hơn giá trần</b>' : `${duoiLai ? `<span><b class="r">Giá bạn nhập thấp hơn giá còn lãi: bot dùng ${f(floor)} đ</b></span>` : ''}<span>Giá thấp nhất bot được chào: <b class="r">${f(low)} đ</b></span><span>Hạ được tối đa <b>${n} bước</b> (−${(n * d.buoc_gia / d.gia_tran * 100).toFixed(1).replace('.', ',')}%)</span>${bg !== d.buoc_gia ? `<span>Mỗi lần giảm <b>${f(bg)} đ</b> (bạn chọn) · tối đa ${nb} lần</span>` : ''}${laiLow ? `<span>Lãi nếu trúng ở giá đó: <b>${f(laiLow.lai)} đ (${(laiLow.ty_le * 100).toFixed(1).replace('.', ',')}%)</b></span>` : ''}`;
   } else $('pv').innerHTML = '<span>Nhập giá sàn để xem bot được hạ tới đâu.</span>';
   const lic = S && S.license && S.license.valid;
   const canPt = S.settings.bat_buoc_phan_tich === true && !S.demo;
@@ -405,11 +420,14 @@ function renderPrep() {
   $('startB').disabled = !ok;
   $('startHint').textContent = !lic ? 'Không bật được bot: ' + (S.license ? S.license.message : '') + ' Vào Cài đặt › Bản quyền.' : (canPt && !pt) ? 'Cần tải file phân tích giá trước khi bật bot.' : ptLoi ? 'File phân tích giá không khớp gói này hoặc gói không có lãi.' : ok ? 'Giá sàn chỉ lưu trên máy này. Trong phiên: để máy bật, có mạng, không đóng cửa sổ muasamcong của Tool Bid.' : !d ? 'Cần mở tab Chào giá trước.' : !floor ? 'Cần nhập giá sàn.' : '';
 }
+function buocBot(d) { const g = giamCua(maGoi()); if (!d || !d.buoc_gia) return 0;
+  return g && g.buoc ? Math.max(1, Math.ceil(g.buoc / d.buoc_gia)) * d.buoc_gia : d.buoc_gia; }
 function laiTai(pt, gia) { if (!pt || !gia) return null; const p0 = gia / (1 + pt.vat); const lai = p0 - pt.gia_von - pt.chi_phi_tien - pt.chi_phi_pt * p0; return {lai: Math.round(lai), ty_le: lai / p0}; }
 $('startB').onclick = async () => {
   const d = S.detected, winS = Math.max(1, +$('winMin').value || 10) * 60;
   const fl = Math.max(num($('floor').value), S.phan_tich ? S.phan_tich.gia_san_co_lai : 0);
-  const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: Math.max(1, +$('kStep').value || 1),
+  const gb = giamCua(maGoi()), kTay = Math.max(1, +$('kStep').value || 1);
+  const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: gb && gb.buoc ? Math.max(1, Math.ceil(gb.buoc / d.buoc_gia)) : kTay,
     chot_cuoi_giay: Math.max(0, +$('chot').value || 0), so_lan_bid_toi_da: Math.max(1, +$('maxB').value || 100),
     khoang_nghi_giay: Math.max(0, parseFloat(String($('nghi').value).replace(',', '.')) || 1.5), bat_dau_truoc_ket_thuc_giay: ui.win === 'last' ? winS : 0,
     kieu: ui.win === 'chot' ? 'chot' : 'phan_ung', truoc_gio_dong_giay: Math.min(5, Math.max(0.15, parseFloat(String($('anToan').value).replace(',', '.')) || 0.5)),
