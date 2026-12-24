@@ -184,6 +184,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
     <div class="small mut" id="startHint"></div>
+    <div class="card" id="sanXacNhan" style="display:none;border-left:4px solid #e4002b"></div>
   </div>
 </div></section>
 
@@ -466,8 +467,22 @@ function renderPrep() {
 function buocBot(d) { const g = giamCua(maGoi()); if (!d || !d.buoc_gia) return 0;
   return g && g.buoc ? Math.max(1, Math.ceil(g.buoc / d.buoc_gia)) * d.buoc_gia : d.buoc_gia; }
 function laiTai(pt, gia) { if (!pt || !gia) return null; const p0 = gia / (1 + pt.vat); const lai = p0 - pt.gia_von - pt.chi_phi_tien - pt.chi_phi_pt * p0; return {lai: Math.round(lai), ty_le: lai / p0}; }
+let sanDaXacNhan = '';
 $('startB').onclick = async () => {
-  const d = S.detected, winS = Math.max(1, +$('winMin').value || 10) * 60;
+  const d = S.detected, fl0 = Math.max(num($('floor').value), S.phan_tich ? S.phan_tich.gia_san_co_lai : 0);
+  const moc = Math.min(d.gia_tran, d.gia_thap_nhat || d.gia_tran), khoa = (d.ma || '') + '|' + fl0;
+  if (fl0 < moc * 0.85 && sanDaXacNhan !== khoa) {
+    const pt = ((moc - fl0) / moc * 100).toFixed(1).replace('.', ',');
+    $('sanXacNhan').innerHTML = `<div class="warn" style="font-size:16px">Giá sàn ${f(fl0)} đ thấp hơn ${pt}% so với ${d.gia_thap_nhat && d.gia_thap_nhat < d.gia_tran ? 'giá thấp nhất hiện tại' : 'giá trần'} (${f(moc)} đ).</div>
+      <div style="margin-top:6px">Ở chế độ ${ui.mode === 'tu_dong' ? 'Tự động' : 'Đề xuất'}${ui.win === 'chot' ? ', Chốt giây cuối sẽ chào thẳng giá sàn này' : ', bot có thể hạ dần tới giá sàn này'}. Nếu trúng, bạn phải thực hiện hợp đồng ở giá đó. Kiểm tra lại số 0 trước khi bật.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn red" id="sanOk">Đúng, bật bot với giá này</button><button type="button" class="btn" id="sanSua">Sửa giá sàn</button></div>`;
+    $('sanXacNhan').style.display = 'block';
+    $('sanOk').onclick = () => { sanDaXacNhan = khoa; $('sanXacNhan').style.display = 'none'; $('startB').onclick(); };
+    $('sanSua').onclick = () => { $('sanXacNhan').style.display = 'none'; $('floor').focus(); $('floor').select(); };
+    return;
+  }
+  $('sanXacNhan').style.display = 'none';
+  const winS = Math.max(1, +$('winMin').value || 10) * 60;
   const fl = Math.max(num($('floor').value), S.phan_tich ? S.phan_tich.gia_san_co_lai : 0);
   const gb = giamCua(maGoi()), kTay = Math.max(1, +$('kStep').value || 1);
   const res = await api('start', {gia_san: fl, che_do: ui.mode, so_buoc_giam: gb && gb.buoc ? Math.max(1, Math.ceil(gb.buoc / d.buoc_gia)) : kTay,

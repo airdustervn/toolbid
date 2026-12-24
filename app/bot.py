@@ -130,7 +130,7 @@ class ManHinhMuaSamCong:
       [Ô cam]  Giá thấp nhất hiện tại 260.000.000 VND · Cập nhật mới nhất lúc ...
                Giá trần : 260.000.000 VND | Bước giá : 500.000 VND
       [Ô xanh] Giá của bạn hiện tại: 255.000.000 VND  (chưa chào: '_ VND') · Hạng 1
-               ô nhập 'Vui lòng chào giá tại đây!' + nút 'Chào giá'
+               ô nhập 'Điền tổng giá chào tại đây!' (bản cũ: 'Vui lòng chào giá tại đây!') + nút 'Chào giá'
       Chào giá: gõ giá → Enter (hệ thống kiểm tra đơn giá) → bấm 'Chào giá' → hộp
       'Chúc mừng bạn đã chào giá thành công!...' → bấm 'Đóng'.
     Chỉ hỗ trợ gói KHÔNG chia phần (lô). Gói nhiều lô: mỗi lô một khối riêng – bản sau.
@@ -182,7 +182,7 @@ class ManHinhMuaSamCong:
 
     def dien_gia(self, gia):
         """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt)."""
-        o = self.page.get_by_placeholder("Vui lòng chào giá tại đây").first
+        o = self.page.get_by_placeholder(re.compile(r"(chào giá|giá chào) tại đây", re.I)).first
         o.fill("")
         o.fill(str(gia))
         o.press("Enter")
@@ -215,7 +215,7 @@ class ManHinhMuaSamCong:
       const da_xong = document.body.innerText.includes('chào giá thành công');
       if (dong && !da_xong) for (const b of nut('Đóng')) b.click();
       const btn = nut('Chào giá')[0];
-      const inp = [...document.querySelectorAll('input')].find(i => (i.placeholder || '').includes('Vui lòng chào giá tại đây') && vis(i));
+      const inp = [...document.querySelectorAll('input')].find(i => /(chào giá|giá chào) tại đây/i.test(i.placeholder || '') && vis(i));
       const gia_o = inp ? inp.value.replace(/,\\d+$/, '').replace(/\\D/g, '') : '';
       if (!btn) return {ok: false, gia_o, da_xong, ly_do: 'không thấy nút Chào giá'};
       let r = btn.getBoundingClientRect();

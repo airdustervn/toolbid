@@ -39,7 +39,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -428,7 +428,7 @@ class BrowserWorker(threading.Thread):
         self.chot = None
         if rules.get("kieu") == "chot":
             base = max(int(rules.get("gia_chot") or 0), r.gia_san)
-            gia_chot = snap.gia_tran - ((snap.gia_tran - base) // snap.buoc_gia) * snap.buoc_gia   # làm tròn LÊN theo lưới, không dưới giá sàn
+            gia_chot = base   # chốt đúng giá sàn bạn nhập (muasamcong nhận giá lẻ, không cần khớp lưới tính từ giá trần)
             truoc = rules.get("truoc_gio_dong_giay")
             truoc = float(truoc) if truoc not in (None, "") else 0.5
             gio_dong = None
@@ -436,6 +436,14 @@ class BrowserWorker(threading.Thread):
                 gio_dong = gio_sang_epoch(str(rules["gio_dong"]))
                 if gio_dong is None:
                     cap_nhat(error="Giờ đóng phiên không đúng dạng (ví dụ 10:00:00).")
+                    return
+                # Ô chỉ có giờ, không có ngày: chọn ngày khớp nhất với đồng hồ "Thời gian còn lại" trên trang
+                # (vd hôm nay 10:54 nhập 14:00:00 mà trang còn 1 ngày 3 giờ → 14:00 ngày mai).
+                uoc = time.time() + snap.con_lai_giay
+                gio_dong = min((gio_dong + k * 86400 for k in range(-1, 15)), key=lambda e: abs(e - uoc))
+                if abs(gio_dong - uoc) > 120:
+                    cap_nhat(error=f"Giờ đóng bạn nhập lệch {abs(gio_dong - uoc) / 60:.0f} phút so với đồng hồ trên trang. "
+                                   "Kiểm tra lại hoặc để trống ô Giờ đóng phiên.")
                     return
             dh = None
             if mh.page.url.startswith(("http://", "https://")):
@@ -647,7 +655,8 @@ class BrowserWorker(threading.Thread):
             dh.dong_bo_lai()                       # đo lại giờ máy chủ ngay trước giờ chốt
         if dh and left <= 8:
             dh.dung()                              # thôi hỏi giờ, nhường mạng cho lệnh chào giá
-        if snap.gia_cua_toi is not None and snap.gia_cua_toi <= c["gia"]:
+        if snap.gia_cua_toi is not None and snap.gia_cua_toi - snap.buoc_gia < c["gia"]:
+            # giá mới phải thấp hơn giá của mình ít nhất 1 bước: đã ở (gần) giá chốt, không hạ thêm được
             cap_nhat(dot="xanh", act=f"Đã ở giá chốt {v(snap.gia_cua_toi)} đ", why="Chờ hết phiên")
             return 0.2 if left < 30 else 1.0
         if c["giu_hang"] and left > 15 and not c["da_chot"]:
