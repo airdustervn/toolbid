@@ -39,7 +39,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.9"
+VERSION = "1.4.10"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
