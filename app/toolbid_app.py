@@ -1027,7 +1027,6 @@ class Handler(SimpleHTTPRequestHandler):
                 s["settings"] = {k: v for k, v in SETTINGS.items() if k != "telegram"}
                 s["settings"]["telegram_ok"] = bool((SETTINGS.get("telegram") or {}).get("chat_id"))
                 s["license"] = ban_quyen()
-                s["co_bot_chay"] = any(x.get("running") for x in NG.tong_hop()["phien"])
                 s["demo"] = DEMO
                 if s.get("phan_tich"):
                     s["phan_tich"] = dict(s["phan_tich"], hang_muc=s["phan_tich"]["hang_muc"][:50])
@@ -1214,8 +1213,14 @@ def dang_chay_san(port):
         return False
     if s.get("version") is None:
         return False
-    if s.get("version") == VERSION or s.get("running") or s.get("co_bot_chay"):
+    if s.get("version") == VERSION or s.get("running"):
         return True
+    try:                                   # bản cũ có thể đang chạy bot ở gói mở thêm
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/cac_phien", timeout=5) as r:
+            if any(x.get("running") for x in json.loads(r.read())["phien"]):
+                return True
+    except Exception:
+        pass                               # bản trước 1.5.0 chưa có nhiều gói
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"{}", method="POST",
                                      headers={"Content-Type": "application/json"})
@@ -1232,6 +1237,9 @@ def dang_chay_san(port):
 
 
 def main():
+    for o in (sys.stdout, sys.stderr):     # Windows: đầu ra có thể là bảng mã cp1252, in tiếng Việt sẽ làm chương trình dừng
+        if o is not None and hasattr(o, "reconfigure"):
+            o.reconfigure(errors="backslashreplace")
     pref = int(os.environ.get("TOOLBID_PORT", 8765))
     if PHIEN == 0 and dang_chay_san(pref):
         mo_giao_dien(f"http://127.0.0.1:{pref}/")

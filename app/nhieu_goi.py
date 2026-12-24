@@ -262,7 +262,8 @@ class NhieuGoi:
         co = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
         subprocess.Popen(lenh, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, close_fds=True, **co)
-        for _ in range(120):
+        han = time.monotonic() + 45
+        while time.monotonic() < han:
             time.sleep(0.25)
             q = next((x for x in self.danh_sach()["phien"] if x["id"] == p["id"]), p)   # cổng có thể đã đổi
             t = self._tom_tat(q)
