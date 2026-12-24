@@ -148,14 +148,14 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <div class="col">
     <div><h1>Chuẩn bị phiên</h1><div class="mut">Làm các bước trong cửa sổ muasamcong của Tool Bid.</div></div>
     <div class="rule" id="steps"></div>
-    <div class="card" id="moBox">
-      <div style="font-weight:800;font-size:16px">Tự mở gói theo mã TBMT</div>
-      <div class="small mut">Tool Bid tìm gói trên muasamcong rồi vào tab Chào giá. Bạn tự đăng nhập, tự làm Đơn dự thầu và ký số. Mở xong bot chưa chạy.</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+    <div id="moBox" style="margin-top:-18px;padding:0 0 14px 46px;border-bottom:1px solid #ddd">
+      <div id="step6" style="margin-left:-46px"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
         <input autocomplete="off" class="t" id="moMa" aria-label="Mã TBMT" style="text-align:left;flex:1 1 200px" placeholder="vd IB2600012345">
         <button type="button" class="btn red" id="moB" style="min-height:44px">Tự mở gói</button>
       </div>
-      <details id="timBox" style="margin-top:12px"><summary style="cursor:pointer;font-weight:700;min-height:28px">Tìm gói chào giá trực tuyến rút gọn</summary>
+      <div class="small mut" style="margin-top:6px">Bạn tự đăng nhập, tự làm Đơn dự thầu và ký số. Mở xong bot chưa chạy.</div>
+      <details id="timBox" style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;min-height:28px">Chưa có mã? Tìm gói chào giá trực tuyến rút gọn</summary>
         <div class="g2" style="margin-top:6px">
           <label class="f" style="font-weight:400">Từ khóa<input autocomplete="off" class="t" id="timTk" style="text-align:left" placeholder="vd bộ trao đổi nhiệt"></label>
           <label class="f" style="font-weight:400">Khu vực<input autocomplete="off" class="t" id="timKv" style="text-align:left" placeholder="vd Đồng Nai, Hà Nội"></label>
@@ -284,7 +284,27 @@ let S = null, ui = {mode: 'tu_dong', win: 'chot', manual: [false, false, false],
 try { Object.assign(ui, JSON.parse(localStorage.getItem('tb_ui') || '{}')); } catch (e) {}
 if (!ui.v13) { ui.win = 'chot'; ui.v13 = true; }
 if (!ui.giam || typeof ui.giam !== 'object') ui.giam = {};
-const saveUi = () => { try { localStorage.setItem('tb_ui', JSON.stringify(ui)); } catch (e) {} };
+// Giá sàn, giảm giá từng gói còn lưu vào tệp trong thư mục dữ liệu (localStorage gắn với cổng và hồ sơ trình duyệt, đổi là mất).
+let daLuu = {};
+const saveUi = () => {
+  for (const ma of new Set([...Object.keys(ui.giam), ...Object.keys(daLuu)])) {
+    if (!ma) continue; const g = ui.giam[ma];
+    if (g ? JSON.stringify(g) === daLuu[ma] : !(ma in daLuu)) continue;
+    const luc = new Date().toISOString(); if (g) { g.luc = luc; daLuu[ma] = JSON.stringify(g); } else delete daLuu[ma];
+    fetch('/api/goi_luu', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ma, g: g || {xoa: true, luc}})})
+      .then(r => { if (!r.ok) throw 0; }).catch(() => { if (ui.giam[ma]) daLuu[ma] = ''; });       // chưa ghi được: lần lưu sau gửi lại
+  }
+  try { localStorage.setItem('tb_ui', JSON.stringify(ui)); } catch (e) {} };
+async function napGoi() {
+  try {
+    const tep = await api('goi_luu');
+    for (const [ma, g] of Object.entries(tep)) {
+      const cu = ui.giam[ma]; if (cu && String(cu.luc || '') > String(g.luc || '')) continue;      // bản trong trình duyệt mới hơn: ghi bù vào tệp ở dưới
+      if (g.xoa) delete ui.giam[ma]; else { ui.giam[ma] = g; daLuu[ma] = JSON.stringify(g); }
+    }
+    saveUi();
+  } catch (e) {}
+}
 
 // ---------- điều hướng ----------
 function route() {
@@ -567,9 +587,10 @@ function renderPrep() {
     [!!gg, 'Giảm giá cho gói này', gg ? 'Đã nhập: ' + giamTxt(gg) + '. Nhớ điền đúng số này vào Đơn dự thầu' : 'Bạn tự nhập ở ô bên dưới, lưu riêng cho từng gói', false],
     [ui.manual[1] || !!d, 'Đơn dự thầu: cam kết và ký số', 'Bạn nhập PIN chứng thư trên trình ký số' + (gg && gg.gt > 0 ? ' · kiểm tra giảm giá ' + giamTxt(gg).replace('giảm ', '') : ''), 1],
     [ui.manual[2] || !!d, 'Lưu trọng số đơn giá dự thầu', 'Bước 2 của chức năng chào giá trực tuyến', 2],
-    [!!d, 'Mở tab Chào giá', d ? 'Đã thấy tab Chào giá' : 'Tool Bid tự nhận ra khi bạn mở đúng tab', false]];
+    [!!d, 'Mở tab Chào giá', d ? 'Đã thấy tab Chào giá' : 'Nhập mã TBMT bên dưới, Tool Bid tự vào muasamcong tìm gói và mở. Hoặc bạn tự mở tab', false]];
   let first = st.findIndex(x => !x[0]);
-  $('steps').innerHTML = st.map(([ok, t, n, mi], i) => `<div class="step"><button type="button" class="badge ${ok ? 'ok' : i === first ? 'now' : ''}" ${mi === false ? 'disabled' : `data-m="${mi}"`} aria-label="Đánh dấu ${esc(t)}" style="border:0;cursor:${mi === false ? 'default' : 'pointer'}">${ok ? '✓' : i + 1}</button><div><b>${esc(t)}</b><div class="small mut">${esc(n)}</div></div></div>`).join('');
+  const veBuoc = st.map(([ok, t, n, mi], i) => `<div class="step"><button type="button" class="badge ${ok ? 'ok' : i === first ? 'now' : ''}" ${mi === false ? 'disabled' : `data-m="${mi}"`} aria-label="Đánh dấu ${esc(t)}" style="border:0;cursor:${mi === false ? 'default' : 'pointer'}">${ok ? '✓' : i + 1}</button><div><b>${esc(t)}</b><div class="small mut">${esc(n)}</div></div></div>`);
+  $('steps').innerHTML = veBuoc.slice(0, 5).join(''); $('step6').innerHTML = veBuoc[5].replace('class="step"', 'class="step" style="border:0"');
   $('steps').querySelectorAll('[data-m]').forEach(x => x.onclick = () => { ui.manual[+x.dataset.m] = !ui.manual[+x.dataset.m]; saveUi(); renderPrep(); });
   $('openB').textContent = b === 'mo' ? 'Hiện cửa sổ muasamcong' : 'Mở cửa sổ muasamcong';
   $('pkg').innerHTML = d ? `<div class="k">Gói thầu trên tab Chào giá</div><div style="font-weight:800;font-size:19px">${esc(d.ma || 'Chưa đọc được mã TBMT')}</div><div class="small mut">${esc(d.tieu_de)}${d.nhieu_lo ? ' · <b style="color:#e4002b">gói nhiều lô: chưa hỗ trợ</b>' : ''}</div>
@@ -691,7 +712,7 @@ async function tick() {
   } catch (e) { if (!$('hText')) return; $('hText').textContent = 'Mất kết nối với Tool Bid'; $('hDot').className = 'dot do'; }
   setTimeout(tick, 500);
 }
-tick();
+napGoi().then(tick);
 }
 </script>
 </body>

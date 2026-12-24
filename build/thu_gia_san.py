@@ -95,6 +95,15 @@ def chay(p):
     ui.reload()
     thay(A)
     dung("Tải lại giao diện: giá gói A còn nguyên", ("252.000.000", "252.000.000"))
+    moi = b.new_context(viewport={"width": 1280, "height": 900}).new_page()      # trình duyệt sạch, như khi đổi cổng hay hồ sơ
+    moi.on("pageerror", lambda e: loi.append(str(e)))
+    moi.goto(f"http://127.0.0.1:{T.CONG}/#prep")
+    thay(A, moi)
+    moi.wait_for_timeout(1200)
+    dung("Trình duyệt mất dữ liệu: giá gói A lấy lại từ tệp", ("252.000.000", "252.000.000"), moi)
+    if os.environ.get("THU_ANH"):
+        moi.screenshot(path=os.environ["THU_ANH"], full_page=True)
+    moi.close()
     ui.click("#startB")
     ui2.click("#startB")
     T.cho("hai bot chạy", lambda: T.st(T.CONG)["running"] and T.st(k1)["running"], 15)

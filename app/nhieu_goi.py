@@ -411,6 +411,21 @@ class NhieuGoi:
         chu = self._doc("goi_tai_khoan.json", {})
         return {m for m in dang if (chu.get(m) or {}).get("tk") == self.tk}
 
+    # ---- giá sàn, giảm giá người dùng nhập cho từng gói ----
+    def goi_luu(self):
+        return self._doc("goi_da_luu.json", {})
+
+    def luu_goi(self, ma, g):
+        """Ghi một gói. Bản cũ hơn bản đang có thì bỏ (các lần gõ liên tiếp có thể tới không theo thứ tự)."""
+        with self._khoa_chung():
+            d = self.goi_luu()
+            if str((d.get(ma) or {}).get("luc") or "") > str(g.get("luc") or ""):
+                return
+            d[ma] = g
+            while len(d) > 500:
+                del d[min(d, key=lambda k: str(d[k].get("luc") or ""))]
+            self._ghi("goi_da_luu.json", d)
+
     # ---- địa chỉ gói đã mở: riêng từng tài khoản (phiên chào giá là của tài khoản đó), chung cho các phiên cùng tài khoản ----
     def doc_dia_chi(self):
         try:

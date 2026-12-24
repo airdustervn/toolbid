@@ -1220,6 +1220,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(s)
             if self.path == "/api/history":
                 return self._json(doc_json("lich_su.json", [])[:100])
+            if self.path == "/api/goi_luu":
+                return self._json(NG.goi_luu())
             if self.path == "/api/tom_tat":
                 return self._json(tom_tat())
             if self.path == "/api/cac_phien":
@@ -1296,6 +1298,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(lenh_phien(p.rsplit("/", 1)[1], b))
             except BiChan as e:
                 return self._json({"ok": False, "message": str(e)})
+        elif p == "/api/goi_luu":
+            if not (re.fullmatch(r"[A-Z0-9-]{1,40}", str(b.get("ma"))) and isinstance(b.get("g"), dict) and len(json.dumps(b)) < 2000):
+                return self._json({"loi": "sai dữ liệu"}, 400)
+            try:
+                NG.luu_goi(b["ma"], b["g"])
+            except BiChan as e:
+                return self._json({"loi": str(e)}, 503)
         elif p == "/api/chon_goi":
             WORKER.q.put(("chon_goi", chuan_ma(b.get("ma"))))
         elif p == "/api/mode":

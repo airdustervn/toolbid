@@ -51,6 +51,15 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python build/thu_mo_nhieu_goi.py dist/ToolBid/ToolBid.exe
+      - name: Đi trọn đường dùng thật qua giao diện, gồm nâng cấp từ bản 1.4.10 (trang mẫu)
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          BAN_CU: ${{ runner.temp }}/ban_cu
+        run: |
+          git fetch --depth 1 origin 0426a1abc667579eb9da82405715d9cf552013f3
+          git worktree add --detach $env:BAN_CU 0426a1abc667579eb9da82405715d9cf552013f3
+          python build/thu_duong_dung.py dist/ToolBid/ToolBid.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ToolBid_Setup
