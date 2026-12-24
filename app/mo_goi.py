@@ -282,12 +282,12 @@ class MoGoi:
             pass
 
     def man_hinh(self, pg, ma):
-        """Tab đang ở màn hình Chào giá của ĐÚNG gói này."""
+        """True: tab đang ở màn hình Chào giá của ĐÚNG gói này; False: của gói khác; None: chưa ở màn hình đó."""
         try:
             ManHinhMuaSamCong(pg, {}).chup()
-            return bool(self._trang(pg, ma).get("co_ma"))
+            return bool(self._trang(pg, ma)["co_ma"])
         except Exception:
-            return False
+            return None
 
     def _cho_dang_nhap(self, pg):
         self.dua_len(pg)
@@ -523,7 +523,7 @@ class MoGoi:
         → 'xong' | 'can_ban' (Đơn dự thầu / trọng số chưa xong, hoặc có hộp thoại) | 'dang_nhap' | 'hong'."""
         self._dich = pg
         han = time.monotonic() + 25
-        lan_bam, luc_bam, thay_buoc, mk, hoi = 0, 0.0, None, 0, 0
+        lan_bam, luc_bam, thay_buoc, mk, hoi, khac = 0, 0.0, None, 0, 0, 0
         while time.monotonic() < han:
             yield 0.5
             if truoc is not None:                       # màn hình chào giá có thể mở ở tab mới
@@ -532,8 +532,12 @@ class MoGoi:
             if pg.is_closed():
                 raise LoiMoGoi("Tab muasamcong đã bị đóng.")
             yield from self._cho_captcha(pg)
-            if self.man_hinh(pg, ma):
+            mh = self.man_hinh(pg, ma)
+            if mh:
                 return "xong"
+            khac = khac + 1 if mh is False else 0
+            if khac >= 4:                               # màn hình chào giá của gói KHÁC: không nhận nhầm
+                return "hong"
             t = self._trang(pg, ma)
             mk = mk + 1 if t.get("mat_khau") else 0
             if mk >= 4:                                 # trang đăng nhập đứng yên (không phải chuyển tiếp tự động)
@@ -555,6 +559,8 @@ class MoGoi:
                 except Exception:
                     pass
             if time.monotonic() - thay_buoc > 13 or (lan_bam == 2 and time.monotonic() - luc_bam > 4):
+                if thu and not t.get("co_ma"):          # địa chỉ cũ mà trang không ghi mã gói: tìm lại cho chắc
+                    return "hong"
                 self.dua_len(pg)
                 self._chan_doan(f"{ma}: chưa vào được tab Chào giá", pg)
                 self.bao("can_ban", f"Đã mở gói {ma} nhưng chưa vào được tab Chào giá. Bạn làm xong Đơn dự thầu (ký số) và lưu "

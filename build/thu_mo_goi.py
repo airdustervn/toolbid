@@ -3,10 +3,12 @@
 Trang mẫu: trang chủ có ô tìm kiếm và lựa chọn loại TBMT, kết quả có phân trang, trang thông báo mời thầu với nút
 "Chào giá" (chỉ hiện khi đã đăng nhập và gói đang mở), trang đăng nhập, màn hình chào giá 3 bước.
 Mọi cú bấm vào nút gửi giá, ký số, Tiếp theo, Lưu đều bị ghi lại; bài thử hỏng nếu Tool Bid bấm vào đó.
+Hai nửa bài thử chạy song song, mỗi nửa một Tool Bid và một trang mẫu riêng.
 Chạy:  python build/thu_mo_goi.py      (chạy ẩn; THU_ANH=thư_mục để chụp giao diện)
 """
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -117,7 +119,7 @@ class Trang(BaseHTTPRequestHandler):
         self._gui(json.dumps(kq), "application/json")
 
 
-def main():
+def main(phan):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Trang)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     os.environ.update(TOOLBID_DATA=tempfile.mkdtemp(prefix="toolbid-mo-"), TOOLBID_HEADLESS="1", TOOLBID_NO_UI="1",
@@ -156,120 +158,123 @@ def main():
     assert (t["dong"], t["gia"], t["noi"]) == ("2026-12-25T14:00", 1147392000, "Đồng Nai"), t
     dat("đọc mã, giờ đóng, giá, khu vực")
 
-    # --- chưa đăng nhập: tìm được gói, dừng chờ người đăng nhập, rồi tự làm tiếp tới tab Chào giá ---
-    goi("mo", ma="IB2600633120")
-    cho("can_ban", chua="đăng nhập")
-    TT["dang_nhap"] = True                       # người dùng đăng nhập (trang mẫu chưa tải lại: tải lại như khi đăng nhập xong)
-    tai = w.ctx.pages[-1]
-    # Playwright chỉ dùng trong luồng của Tool Bid: nhờ generator tải lại trang.
-    goc_viec = w.viec
-
-    def chen():
-        tai.goto(os.environ["TOOLBID_URL"] + "/")
-        yield from goc_viec
-    w.viec = chen()
-    cho("xong", chua="IB2600633120")
-    time.sleep(1.5)
-    d = app.STATE["detected"]
-    assert d and d["ma"] == "IB2600633120" and d["gia_tran"] == 1147392000, d
-    assert not app.STATE["running"], "không được tự bật bot"
-    dat("mở theo mã, chờ đăng nhập, vào tab Chào giá, bot không tự chạy")
-    assert "/bidonlinefe/" in w.dia_chi["IB2600633120"]["phien"]
-
-    moi(); goi("mo", ma="IB2600633120-00")
-    cho("xong", chua="đang mở sẵn")
-    dat("gói đang mở sẵn: không mở thêm tab")
-
-    # --- mở lại thẳng theo địa chỉ đã nhớ, không tìm lại; lúc này phiên đăng nhập đã hết hạn ---
     def dong_het():
         for p in list(w.ctx.pages)[1:]:
             p.close()
         yield 0.1
-    w.viec = dong_het(); time.sleep(2)
-    TT["dang_nhap"] = False
-    moi(); goi("mo", ma="IB2600633120")
-    cho("can_ban", chua="đăng nhập")
-    TT["dang_nhap"] = True
-    cho("xong", chua="IB2600633120")
-    dat("mở lại theo địa chỉ đã nhớ khi phiên đăng nhập hết hạn")
+    if phan == 1:
+        # --- chưa đăng nhập: tìm được gói, dừng chờ người đăng nhập, rồi tự làm tiếp tới tab Chào giá ---
+        goi("mo", ma="IB2600633120")
+        cho("can_ban", chua="đăng nhập")
+        TT["dang_nhap"] = True                       # người dùng đăng nhập (trang mẫu chưa tải lại: tải lại như khi đăng nhập xong)
+        tai = w.ctx.pages[-1]
+        # Playwright chỉ dùng trong luồng của Tool Bid: nhờ generator tải lại trang.
+        goc_viec = w.viec
 
-    # --- địa chỉ đã nhớ là của gói khác: không nhận nhầm, tìm lại từ đầu ---
-    w.dia_chi["IB2600000002"] = {"phien": w.dia_chi["IB2600633120"]["phien"]}
-    moi(); goi("mo", ma="IB2600000002")
-    cho("xong", chua="IB2600000002", giay=90)
-    time.sleep(1.5)
-    assert app.STATE["detected"]["ma"] == "IB2600000002", app.STATE["detected"]
-    dat("địa chỉ đã nhớ sai gói: tự tìm lại đúng gói")
+        def chen():
+            tai.goto(os.environ["TOOLBID_URL"] + "/")
+            yield from goc_viec
+        w.viec = chen()
+        cho("xong", chua="IB2600633120")
+        time.sleep(1.5)
+        d = app.STATE["detected"]
+        assert d and d["ma"] == "IB2600633120" and d["gia_tran"] == 1147392000, d
+        assert not app.STATE["running"], "không được tự bật bot"
+        dat("mở theo mã, chờ đăng nhập, vào tab Chào giá, bot không tự chạy")
+        assert "/bidonlinefe/" in w.dia_chi["IB2600633120"]["phien"]
 
-    # --- Đơn dự thầu chưa ký: dừng và nhờ người, không bấm hộ ---
-    moi(); goi("mo", ma="IB2600000004")
-    v = cho("can_ban", chua="Đơn dự thầu")
-    dat("chưa ký Đơn dự thầu: dừng và báo")
+        moi(); goi("mo", ma="IB2600633120-00")
+        cho("xong", chua="đang mở sẵn")
+        dat("gói đang mở sẵn: không mở thêm tab")
 
-    moi(); goi("mo", ma="IB2600000005")
-    cho("loi", chua="không thấy nút Chào giá")
-    dat("gói không có nút Chào giá: báo rõ")
+        # --- mở lại thẳng theo địa chỉ đã nhớ, không tìm lại; lúc này phiên đăng nhập đã hết hạn ---
+        w.viec = dong_het(); time.sleep(2)
+        TT["dang_nhap"] = False
+        moi(); goi("mo", ma="IB2600633120")
+        cho("can_ban", chua="đăng nhập")
+        TT["dang_nhap"] = True
+        cho("xong", chua="IB2600633120")
+        dat("mở lại theo địa chỉ đã nhớ khi phiên đăng nhập hết hạn")
 
-    moi(); goi("mo", ma="IB2699999999")
-    cho("loi", chua="Không tìm thấy")
-    dat("mã không tồn tại: báo rõ")
+        # --- địa chỉ đã nhớ là của gói khác: không nhận nhầm, tìm lại từ đầu ---
+        w.dia_chi["IB2600000002"] = {"phien": w.dia_chi["IB2600633120"]["phien"]}
+        moi(); goi("mo", ma="IB2600000002")
+        cho("xong", chua="IB2600000002", giay=90)
+        time.sleep(1.5)
+        assert app.STATE["detected"]["ma"] == "IB2600000002", app.STATE["detected"]
+        dat("địa chỉ đã nhớ sai gói: tự tìm lại đúng gói")
 
-    # --- tìm gói ---
-    moi(); goi("tim", tu_khoa="trao đổi", khu_vuc="dong nai", gia_tu="200.000.000", gia_den="800.000.000")
-    cho("xong", chua="gói khớp")
-    ds = [g["ma"] for g in app.STATE["tim"]["ds"]]
-    assert app.STATE["tim"]["da_doc"] == len(GOI) and ds == ["IB2600000002", "IB2600000004"], (ds, app.STATE["tim"]["da_doc"])
-    dat("tìm qua nhiều trang kết quả, lọc khu vực, giá trị, còn hạn")
+    else:
+        # --- Đơn dự thầu chưa ký: dừng và nhờ người, không bấm hộ ---
+        TT["dang_nhap"] = True
+        moi(); goi("mo", ma="IB2600000004")
+        v = cho("can_ban", chua="Đơn dự thầu")
+        dat("chưa ký Đơn dự thầu: dừng và báo")
 
-    # --- không đọc được dữ liệu tải về, kết quả mở bằng tab mới ---
-    TT["cach"] = "chu"
-    w.dia_chi.clear()
-    w.viec = dong_het(); time.sleep(2)
-    moi(); goi("tim", tu_khoa="IB260000000")
-    cho("xong", chua="gói khớp")
-    g = {x["ma"]: x for x in app.STATE["tim"]["ds"]}["IB2600000002"]
-    assert g["gia"] == 300000000 and g["ten"] == "Mua bộ trao đổi nhiệt dạng tấm" and g["noi"] == "Tỉnh Đồng Nai", g
-    moi(); goi("mo", ma="IB2600633120")
-    cho("xong", chua="IB2600633120")
-    dat("dự phòng: đọc kết quả theo chữ trên trang, đi theo tab mới")
+        moi(); goi("mo", ma="IB2600000005")
+        cho("loi", chua="không thấy nút Chào giá")
+        dat("gói không có nút Chào giá: báo rõ")
 
-    # --- dừng giữa chừng; bot đang chạy thì từ chối ---
-    moi(); goi("mo", ma="IB2600000002"); time.sleep(0.8); goi("huy")
-    cho("loi", chua="Đã dừng")
-    app.STATE["running"] = True
-    assert goi("mo", ma="IB2600633120")["ok"] is False
-    app.STATE["running"] = False
-    w.rules, truoc = object(), list(w.dia_chi)
-    app.STATE["viec"] = None
-    w._lam_viec("mo", "IB2600633120")
-    assert w.viec is None and "Bot đang chạy" in app.STATE["error"]
-    w.rules = None
-    app.STATE["error"] = ""
-    dat("dừng giữa chừng; bot đang chạy thì không điều hướng")
+        moi(); goi("mo", ma="IB2699999999")
+        cho("loi", chua="Không tìm thấy")
+        dat("mã không tồn tại: báo rõ")
 
-    if os.environ.get("THU_ANH"):
-        TT["cach"] = "json"
-        moi(); goi("tim", tu_khoa="trao đổi nhiệt")
+        # --- tìm gói ---
+        moi(); goi("tim", tu_khoa="trao đổi", khu_vuc="dong nai", gia_tu="200.000.000", gia_den="800.000.000")
         cho("xong", chua="gói khớp")
-        from playwright.sync_api import sync_playwright
-        app.SETTINGS["setup_done"] = True
-        with sync_playwright() as p:
-            b = p.chromium.launch(channel="chrome")
-            pg = b.new_page(viewport={"width": 1280, "height": 1000}, device_scale_factor=2)
-            loi = []
-            pg.on("pageerror", lambda e: loi.append(str(e)))
-            pg.goto(f"http://127.0.0.1:{ui.server_port}/")
-            pg.wait_for_timeout(1500)
-            pg.evaluate("document.getElementById('timBox').open = true")
-            pg.fill("#timTk", "trao đổi nhiệt")
-            pg.locator("#moBox").screenshot(path=os.environ["THU_ANH"] + "/tu_mo_goi.png")
-            pg.locator("[data-ma=IB2600633120]").click()
-            cho("xong", chua="IB2600633120")
-            pg.wait_for_timeout(1500)
-            pg.screenshot(path=os.environ["THU_ANH"] + "/mo_xong.png", full_page=True)
-            b.close()
-            assert not loi, loi
-            dat("bấm Mở gói từ danh sách trong giao diện")
+        ds = [g["ma"] for g in app.STATE["tim"]["ds"]]
+        assert app.STATE["tim"]["da_doc"] == len(GOI) and ds == ["IB2600000002", "IB2600000004"], (ds, app.STATE["tim"]["da_doc"])
+        dat("tìm qua nhiều trang kết quả, lọc khu vực, giá trị, còn hạn")
+
+        # --- không đọc được dữ liệu tải về, kết quả mở bằng tab mới ---
+        TT["cach"] = "chu"
+        w.dia_chi.clear()
+        w.viec = dong_het(); time.sleep(2)
+        moi(); goi("tim", tu_khoa="IB260000000")
+        cho("xong", chua="gói khớp")
+        g = {x["ma"]: x for x in app.STATE["tim"]["ds"]}["IB2600000002"]
+        assert g["gia"] == 300000000 and g["ten"] == "Mua bộ trao đổi nhiệt dạng tấm" and g["noi"] == "Tỉnh Đồng Nai", g
+        moi(); goi("mo", ma="IB2600633120")
+        cho("xong", chua="IB2600633120")
+        dat("dự phòng: đọc kết quả theo chữ trên trang, đi theo tab mới")
+
+        # --- dừng giữa chừng; bot đang chạy thì từ chối ---
+        moi(); goi("mo", ma="IB2600000002"); time.sleep(0.8); goi("huy")
+        cho("loi", chua="Đã dừng")
+        app.STATE["running"] = True
+        assert goi("mo", ma="IB2600633120")["ok"] is False
+        app.STATE["running"] = False
+        w.rules, truoc = object(), list(w.dia_chi)
+        app.STATE["viec"] = None
+        w._lam_viec("mo", "IB2600633120")
+        assert w.viec is None and "Bot đang chạy" in app.STATE["error"]
+        w.rules = None
+        app.STATE["error"] = ""
+        dat("dừng giữa chừng; bot đang chạy thì không điều hướng")
+
+        if os.environ.get("THU_ANH"):
+            TT["cach"] = "json"
+            moi(); goi("tim", tu_khoa="trao đổi nhiệt")
+            cho("xong", chua="gói khớp")
+            from playwright.sync_api import sync_playwright
+            app.SETTINGS["setup_done"] = True
+            with sync_playwright() as p:
+                b = p.chromium.launch(channel="chrome")
+                pg = b.new_page(viewport={"width": 1280, "height": 1000}, device_scale_factor=2)
+                loi = []
+                pg.on("pageerror", lambda e: loi.append(str(e)))
+                pg.goto(f"http://127.0.0.1:{ui.server_port}/")
+                pg.wait_for_timeout(1500)
+                pg.evaluate("document.getElementById('timBox').open = true")
+                pg.fill("#timTk", "trao đổi nhiệt")
+                pg.locator("#moBox").screenshot(path=os.environ["THU_ANH"] + "/tu_mo_goi.png")
+                pg.locator("[data-ma=IB2600633120]").click()
+                cho("xong", chua="IB2600633120")
+                pg.wait_for_timeout(1500)
+                pg.screenshot(path=os.environ["THU_ANH"] + "/mo_xong.png", full_page=True)
+                b.close()
+                assert not loi, loi
+                dat("bấm Mở gói từ danh sách trong giao diện")
 
     w.q.put(("dong", None))
     time.sleep(2)
@@ -278,4 +283,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1:
+        main(int(sys.argv[1]))
+    else:
+        ds = [subprocess.Popen([sys.executable, __file__, str(n)]) for n in (1, 2)]
+        sys.exit(1 if any([p.wait() for p in ds]) else 0)
