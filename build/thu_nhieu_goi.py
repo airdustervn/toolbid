@@ -40,6 +40,10 @@ def cho(ten, ham, giay=30):
         except (OSError, TypeError):
             pass
         time.sleep(0.2)
+    for k in (CONG, 8901, 8902):               # để biết bot đang kẹt ở đâu
+        s = song(k)
+        if s:
+            print(k, {x: s[x] for x in ("running", "act", "why", "error")}, s["log"][:4], flush=True)
     raise SystemExit(f"LỖI: chờ quá lâu: {ten}")
 
 
@@ -153,7 +157,7 @@ def chay(p):
     tc.goto(trang(D))
     cho("tk2 mở D", lambda: st(k2)["detected"]["ma"] == D)
     goi(k2, "start", luat(D, 230_000_000, kieu="phan_ung", chot_cuoi_giay=0))
-    cho("bot D chào", lambda: st(k2)["n_bid"] >= 1, 10)
+    cho("bot D chào", lambda: st(k2)["running"] and st(k2)["n_bid"] >= 1, 10)      # n_bid của phiên trước còn hiện tới khi bot mới bật
     tc.goto(trang(A, nhip=1))
     cho("tạm ngưng", lambda: "tạm ngưng" in st(k2)["act"], 15)      # lần chào đang dở có thể mất vài giây mới bỏ cuộc
     time.sleep(3)

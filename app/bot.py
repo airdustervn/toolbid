@@ -122,6 +122,10 @@ class ManHinhPhien:
                 pass  # không có hộp xác nhận thì bỏ qua
 
 
+class HopThoaiLa(RuntimeError):
+    """muasamcong đang mở một hộp thoại Tool Bid không nhận ra (hoặc giá trong hộp khác giá định chào): không bấm gì."""
+
+
 class ManHinhMuaSamCong:
     """Đọc màn hình tab 'Chào giá' của muasamcong theo NHÃN CHỮ (không phụ thuộc mã HTML).
 
@@ -228,37 +232,63 @@ class ManHinhMuaSamCong:
             o.press("Enter", timeout=1000)
         except Exception as e:
             raise RuntimeError("Không nhấn được Enter ở ô giá: " + str(e).splitlines()[0][:120])
-        self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 150))
+        self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 60))
 
-    def bam_chao(self, cho_ms=4000):
-        """Bấm 'Chào giá' với giá đã điền, chờ thông báo thành công, bấm 'Đóng'. Trả về số giây từ lúc bấm tới lúc thành công."""
+    def bam_chao(self, gia=None, cho_ms=4000):
+        """Bấm 'Chào giá' với giá đã điền, xử lý hộp xác nhận, chờ thông báo thành công, bấm 'Đóng'.
+        Trả về số giây từ lúc bấm tới lúc thành công. Không bấm lặp khi đang có hộp thoại chưa nhận ra."""
+        # Hộp thoại còn mở từ lần trước: xử lý nó thay vì bấm Chào giá lần nữa (tránh chào lặp).
+        kq = self.xu_ly_hop_thoai(gia) if gia else None
+        if kq and kq[0] == "la":
+            raise HopThoaiLa(kq[1])
         t0 = time.monotonic()
-        cb = self.chuan_bi_bam(False)
-        if cb and cb.get("ok") and not cb.get("che"):
-            self.page.mouse.click(cb["x"], cb["y"])      # nút Chào giá cạnh ô nhập giá, không phải tab "Chào giá"
-        else:
-            try:
-                self.page.get_by_role("button", name="Chào giá", exact=True).last.click(timeout=2000)
-            except Exception as e:
-                raise RuntimeError("Không bấm được nút Chào giá" + (" (bị che)" if cb and cb.get("che") else "") + ": " + str(e).splitlines()[0][:100])
+        if not (kq and kq[0] in ("ok", "da_xac_nhan")):
+            cb = self.chuan_bi_bam(False)
+            if cb and cb.get("ok") and not cb.get("che"):
+                self.page.mouse.click(cb["x"], cb["y"])      # nút Chào giá cạnh ô nhập giá, không phải tab "Chào giá"
+            else:
+                try:
+                    self.page.get_by_role("button", name="Chào giá", exact=True).last.click(timeout=2000)
+                except Exception as e:
+                    che = (cb or {}).get("che_boi") or ""
+                    raise RuntimeError("Không bấm được nút Chào giá" + (f" (bị che bởi: {che})" if che else "") + ": " + str(e).splitlines()[0][:80])
+        da_hoi = []
         while True:
             if self.da_chao_thanh_cong():
                 break
-            self.xac_nhan_neu_co()                    # hộp hỏi xác nhận chào giá (nếu có): bấm Đồng ý
+            kq = self.xu_ly_hop_thoai(gia) if gia else None
+            if kq:
+                if kq[0] == "ok":
+                    break
+                if kq[0] == "la":
+                    raise HopThoaiLa(kq[1])
+                if kq[0] == "da_dong":
+                    raise RuntimeError("Hệ thống báo: " + kq[1])
+                if kq[0] == "da_xac_nhan":
+                    da_hoi.append(time.monotonic() - t0)
+                    if len(da_hoi) > 3:
+                        raise RuntimeError("Hộp xác nhận cứ hiện lại sau khi bấm đồng ý: " + kq[1])
             if time.monotonic() - t0 > cho_ms / 1000:
                 loi = self.thong_bao_hien_tai()
                 raise RuntimeError("Không thấy thông báo 'chào giá thành công'" + (f": {loi}" if loi else " – hệ thống có thể đã từ chối giá"))
-            time.sleep(0.03)
+            time.sleep(0.008)
         tre = time.monotonic() - t0
-        try:
-            self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=3000)
-        except Exception:
-            pass
+        self.dong_thong_bao()
+        self.xac_nhan_da_thay = bool(da_hoi)
         return tre
 
     def chao_gia(self, gia):
+        h = self.hop_thoai()
+        if h and "thành công" not in h["text"].lower():
+            kq = self.xu_ly_hop_thoai(gia)            # hộp còn mở từ lần bấm trước
+            if kq and kq[0] == "la":
+                raise HopThoaiLa(kq[1])
+            if kq and kq[0] == "da_xac_nhan":
+                return self.bam_chao(gia)
+        self.kiem_tra_goi()
         self.dien_gia(gia)
-        return self.bam_chao()
+        self.kiem_tra_goi()           # tab có thể vừa bị chuyển sang gói khác trong lúc điền giá
+        return self.bam_chao(gia)
 
     # ---- bấm nhanh cho Chốt giây cuối: đo sẵn vị trí nút, tới giờ chỉ gửi 1 cú click chuột (vài ms) ----
     _JS_CHUAN_BI = """(dong) => {
@@ -276,7 +306,9 @@ class ManHinhMuaSamCong:
       let r = btn.getBoundingClientRect();
       if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) { btn.scrollIntoView({block: 'center'}); r = btn.getBoundingClientRect(); }
       const x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
-      return {ok: true, x, y, che: !(top && (top === btn || btn.contains(top))), gia_o,
+      const che = !(top && (top === btn || btn.contains(top)));
+      const che_boi = che && top ? (top.tagName.toLowerCase() + (typeof top.className === 'string' && top.className ? '.' + top.className.trim().split(/\\s+/).slice(0, 3).join('.') : '') + ((top.innerText || '').trim() ? ' "' + top.innerText.trim().replace(/\\s+/g, ' ').slice(0, 60) + '"' : '')) : '';
+      return {ok: true, x, y, che, che_boi, gia_o,
               da_xong};
     }"""
 
@@ -288,33 +320,143 @@ class ManHinhMuaSamCong:
         """Bấm đúng toạ độ đã đo (sự kiện chuột thật qua CDP, không chờ kiểm tra như locator.click)."""
         if cb and cb.get("ok") and not cb.get("che"):
             self.page.mouse.click(cb["x"], cb["y"])
+        elif cb and cb.get("che"):
+            return            # nút đang bị hộp thoại che: để vòng chốt xử lý hộp, không chờ 1 giây ở đây
         else:
             self.page.get_by_role("button", name="Chào giá", exact=True).first.click(timeout=1000)
 
-    _JS_XAC_NHAN = r"""() => {
-      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      for (const b of document.querySelectorAll('button')) {
-        const t = (b.innerText || '').trim();
-        if (!['Đồng ý', 'Xác nhận', 'Có', 'OK'].includes(t) || !vis(b) || b.disabled) continue;
-        let h = null;
-        for (let x = b.parentElement; x && x !== document.body; x = x.parentElement) {
-          const c = (typeof x.className === 'string' ? x.className : '') + ' ' + (x.getAttribute('role') || '');
-          if (/modal|dialog|popup|swal|confirm/i.test(c)) { h = x; break; } }
-        if (!h) continue;
-        let text = h.innerText || '';
-        h.querySelectorAll('button').forEach(x => { const bt = (x.innerText || '').trim(); if (bt) text = text.split(bt).join(' '); });
-        text = text.replace(/\s+/g, ' ').trim();
-        if (!/giá/i.test(text) || /nộp|ký số|xóa|xoá|rút|thu hồi|đăng xuất|hủy phiên|huỷ phiên/i.test(text)) continue;
-        b.click();
-        return text.slice(0, 160);
+    # Hộp thoại / lớp phủ đang mở trên trang: đọc nội dung và nhãn nút (không bấm gì).
+    _JS_HOP = r"""() => {
+      const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e);
+                         return r.width > 2 && r.height > 2 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity !== 0; };
+      const sel = '[role=dialog],[role=alertdialog],[aria-modal=true],.modal,.modal-dialog,.modal-content,.ant-modal,.swal2-popup,' +
+                  '.mat-dialog-container,.mat-mdc-dialog-container,.p-dialog,.el-dialog,.el-message-box,.v-dialog,.bootbox,' +
+                  '[class*="modal"],[class*="Modal"],[class*="dialog"],[class*="Dialog"],[class*="popup"],[class*="confirm"]';
+      let ds = [...document.querySelectorAll(sel)].filter(e => vis(e) && e.querySelector('button,[role=button],a.btn') && (e.innerText || '').trim());
+      if (!ds.length) {   // dự phòng: hộp không có class quen thuộc → tìm từ nút Có / Đồng ý / Xác nhận lên khối cha có ≥ 2 nút
+        for (const b of document.querySelectorAll('button,[role=button]')) {
+          if (!vis(b) || !['Có', 'Đồng ý', 'Xác nhận', 'OK'].includes((b.innerText || '').trim())) continue;
+          for (let x = b.parentElement; x && x !== document.body; x = x.parentElement)
+            if (x.querySelectorAll('button,[role=button]').length >= 2 && (x.innerText || '').trim().length > 20) { ds.push(x); break; }
+        }
       }
-      return null;
+      if (!ds.length) return null;
+      const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+      const h = ds.sort((x, y) => area(x) - area(y))[0];        // hộp trong cùng
+      const bs = [...h.querySelectorAll('button,[role=button],a.btn')].filter(vis);
+      const nut = [], toa = {};
+      for (const x of bs) { const t = (x.innerText || x.getAttribute('aria-label') || '').trim(); if (!t) continue;
+        nut.push(t); const r = x.getBoundingClientRect(); toa[t] = [r.left + r.width / 2, r.top + r.height / 2]; }
+      let text = h.innerText || '';
+      nut.forEach(t => { text = text.split(t).join(' '); });
+      return {text: text.replace(/\s+/g, ' ').trim().slice(0, 300), nut, toa};
     }"""
+    ma_goi = ""               # mã TBMT của phiên bot đang chạy; tab chuyển sang gói khác thì không bấm
+    tu_bam_co = True          # Cài đặt "Tự bấm Có khi muasamcong hỏi xác nhận chào giá" (Tool Bid gán)
+    _NUT_DONG_Y = ("Đồng ý", "Xác nhận", "Có", "OK", "Ok", "Chào giá", "Tiếp tục", "Đồng ý chào giá", "Xác nhận chào giá")
+    _NUT_DONG = ("Đóng", "Close", "×", "x", "Thoát")
 
-    def xac_nhan_neu_co(self):
-        """muasamcong hỏi xác nhận chào giá ("Bạn có chắc chắn ...?" + Đồng ý): bấm Đồng ý. Trả về nội dung hộp hoặc None."""
+    def kiem_tra_goi(self):
+        """Tab vẫn đang mở đúng gói của phiên (tránh chào giá gói cũ vào gói mới)."""
+        if not self.ma_goi:
+            return
         try:
-            return self.page.evaluate(self._JS_XAC_NHAN)
+            ok = self.page.evaluate("ma => (document.body.innerText || '').includes(ma)", self.ma_goi)
+        except Exception:
+            ok = True
+        if not ok:
+            raise HopThoaiLa(f"Tab muasamcong không còn ở gói {self.ma_goi}: không bấm")
+
+    def hop_thoai(self):
+        try:
+            return self.page.evaluate(self._JS_HOP)
+        except Exception:
+            return None
+
+    def _bam_nut_hop(self, nhan):
+        self.page.evaluate(r"""(nhan) => {
+          const vis = e => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
+          const b = [...document.querySelectorAll('button,[role=button],a.btn')].filter(vis).reverse()
+                      .find(x => (x.innerText || x.getAttribute('aria-label') || '').trim() === nhan);
+          if (b) b.click(); return !!b; }""", nhan)
+
+    @staticmethod
+    def _so_trong(text):
+        out = set()
+        for m in re.finditer(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{6,}(?:,\d+)?", text or ""):
+            out.add(int(re.sub(r",\d+$", "", m.group(0)).replace(".", "")))
+        return out
+
+    def xu_ly_hop_thoai(self, gia):
+        """Có hộp thoại đang mở thì xử lý theo nội dung. Trả về:
+          None            – không có hộp
+          ("ok", text)    – thông báo chào giá thành công
+          ("da_xac_nhan", text) – hộp hỏi xác nhận chào giá ĐÚNG giá bot định chào: đã bấm nút đồng ý
+          ("da_dong", text)     – hộp thông báo chỉ có nút Đóng (vd lỗi): đã ghi lại rồi bấm Đóng
+          ("la", text)    – hộp không nhận ra / giá trong hộp khác giá định chào: KHÔNG bấm gì"""
+        h = self.hop_thoai()
+        if not h:
+            return None
+        text, nut = h["text"], h["nut"]
+        mo_ta = f"{text} | nút: {', '.join(nut)}"
+        if "thành công" in text.lower():
+            return ("ok", mo_ta)
+        dong_y = [n for n in nut if n in self._NUT_DONG_Y]
+        cam = re.search(r"nộp|ký số|xóa|xoá|rút|thu hồi|đăng xuất|hủy phiên|huỷ phiên|hủy chào|huỷ chào", text, re.I)
+        hoi_chao = re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I)
+        if hoi_chao and dong_y and not cam:
+            if gia in self._so_trong(text) and not self.tu_bam_co:
+                raise HopThoaiLa("Đang chờ bạn tự bấm Có (đã tắt tự bấm Có): " + mo_ta)
+            if gia in self._so_trong(text):
+                self.kiem_tra_goi()
+                self._bam_nut_hop(dong_y[0])          # vd nút "Có" (so khớp chính xác, không dính "Không")
+                return ("da_xac_nhan", mo_ta)
+            khong = next((n for n in nut if n in ("Không", "Hủy", "Huỷ", "Cancel")), None)
+            if khong:
+                self._bam_nut_hop(khong)               # giá trong hộp khác giá định chào: bấm Không
+            raise HopThoaiLa(f"Giá trong hộp xác nhận khác giá định chào {gia:,} đ – đã bấm {khong or 'không gì'}: {mo_ta}".replace(",", "."))
+        if not dong_y and any(n in self._NUT_DONG for n in nut):
+            self._bam_nut_hop(next(n for n in nut if n in self._NUT_DONG))
+            return ("da_dong", mo_ta)
+        return ("la", mo_ta)
+
+    def mo_hop_xac_nhan(self, gia, cb, cho=0.6):
+        """Chốt giây cuối: bấm Chào giá SỚM để mở hộp "Bạn có xác nhận chào giá ...?" và chờ sẵn; tới giờ chỉ bấm "Có".
+        Bấm "Chào giá" chưa gửi gì lên máy chủ – chỉ nút "Có" mới gửi. Trả về:
+          ("san", [x, y], text) – hộp đúng giá đang mở, toạ độ nút Có
+          ("da_chao", text)     – không có hộp mà đã chào luôn (trang không hỏi xác nhận)
+          None                  – không mở được (tới giờ bấm như thường)"""
+        if not self.tu_bam_co:
+            return None
+        self.bam_nhanh(cb)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < cho:
+            if self.da_chao_thanh_cong():
+                return ("da_chao", "")
+            h = self.hop_thoai()
+            if h:
+                text = h["text"]
+                if re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I):
+                    co = next((n for n in h["nut"] if n in self._NUT_DONG_Y), None)
+                    if co and gia in self._so_trong(text):
+                        self.kiem_tra_goi()
+                        return ("san", h["toa"][co], text)
+                    khong = next((n for n in h["nut"] if n in ("Không", "Hủy", "Huỷ", "Cancel")), None)
+                    if khong:
+                        self._bam_nut_hop(khong)
+                    raise HopThoaiLa(f"Hộp xác nhận ghi giá khác {gia:,} đ – đã bấm {khong or 'không gì'}: {text}".replace(",", "."))
+            time.sleep(0.01)
+        return None
+
+    def bam_toa_do(self, xy):
+        self.page.mouse.click(xy[0], xy[1])
+
+    def xac_nhan_neu_co(self, gia=None):
+        """Dùng trong vòng chốt: chỉ bấm khi hộp là xác nhận chào đúng giá. Trả về kết quả xu_ly_hop_thoai."""
+        try:
+            return self.xu_ly_hop_thoai(gia) if gia else None
+        except HopThoaiLa as e:
+            return ("la", str(e))
         except Exception:
             return None
 

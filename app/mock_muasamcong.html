@@ -58,6 +58,7 @@
   </div>
 </div>
 <div id="modal"><div class="box"><p id="msg"></p><button type="button" id="btn-dong">Đóng</button></div></div>
+<div id="xn" style="display:none;position:fixed;inset:0;background:#0005"><div class="box" style="background:#fff;width:380px;margin:22vh auto;padding:18px;border-radius:8px;text-align:center"><p id="xn-msg"></p><button type="button" id="btn-khong">Không</button> <button type="button" id="btn-co">Có</button></div></div>
 <div id="hist"><div class="box"><b>Lịch sử chào giá</b><table id="ls"></table><button type="button" id="btn-dong-ls">Đóng</button></div></div>
 <script>
 const q = new URLSearchParams(location.search);
@@ -95,8 +96,19 @@ function ve() {
 $('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
 $('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
 let dangGui = false, matLanDau = q.get('mat_lan_dau') === '1';   // giả lập lần bấm đầu bị rớt mạng
+// Như trang thật: bấm "Chào giá" chỉ mở hộp "Bạn có xác nhận chào giá ...?" (Không / Có); bấm "Có" mới gửi giá.
+const XN = q.get('xac_nhan') !== '0';
+$('btn-khong').onclick = () => $('xn').style.display = 'none';
 $('btn-chao').onclick = () => {
-  if ($('modal').style.display === 'block' || dangGui) return;
+  if ($('modal').style.display === 'block' || $('xn').style.display === 'block' || dangGui) return;
+  if (XN) { const g = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''), low = rank()[0] ? rank()[0].gia : TRAN;
+    $('xn-msg').textContent = `Bạn có xác nhận chào giá: ${f(g)} VND ? Giảm ${((low - g) / low * 100).toFixed(2).replace('.', ',')} % so với giá thấp nhất. Lưu ý: Nhà thầu phải tự chịu trách nhiệm đối với giá dự thầu do Nhà thầu chào.`;
+    $('xn').style.display = 'block'; return; }
+  gui();
+};
+$('btn-co').onclick = () => { $('xn').style.display = 'none'; gui(); };
+function gui() {
+  if (dangGui) return;
   if (matLanDau) { matLanDau = false; return; }
   const gia = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, '');
   const kt = daKiemTra === gia;
