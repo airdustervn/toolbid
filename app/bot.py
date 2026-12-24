@@ -288,7 +288,7 @@ class ManHinhMuaSamCong:
                 return self.bam_chao(gia)
         self.kiem_tra_goi()
         self.dien_gia(gia)
-        self.kiem_tra_goi()           # tab có thể vừa bị chuyển sang gói khác trong lúc điền giá
+        self.kiem_tra_goi()                           # tab có thể đổi gói đúng lúc đang điền
         return self.bam_chao(gia)
 
     # ---- bấm nhanh cho Chốt giây cuối: đo sẵn vị trí nút, tới giờ chỉ gửi 1 cú click chuột (vài ms) ----

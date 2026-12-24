@@ -35,13 +35,14 @@ from engine import Rules, Snapshot, State, quyet_dinh
 from bot import HopThoaiLa, ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
 import hsdt
+import mo_goi
 import xac_nhan_giam
 from license import License
 import phan_tich_gia as PTG
 import base64
 from nhieu_goi import BiChan, Khoa, NhieuGoi, TK_CHINH, chuan_ma
 
-VERSION = "1.5.0"
+VERSION = "1.7.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -123,6 +124,8 @@ STATE = {
     "log": [], "result": None, "n_bid": 0, "n_vuot": 0,
     "checks": {}, "error": "",
     "phan_tich": None,      # kết quả đọc file Excel phân tích giá
+    "viec": None,           # việc tự mở / tìm gói: {loai, ma, trang_thai: dang|can_ban|xong|loi, chu}
+    "tim": None,            # kết quả tìm gói: {ds, da_doc}
     "lai": None,            # lãi dự kiến tại giá của bạn (khi bot chạy)
     "cac_goi": [],          # các tab Chào giá đang mở mà phiên này chọn được
     "canh_bao_trung": "",   # gói đang mở đã thuộc về tài khoản khác
@@ -195,6 +198,8 @@ class BrowserWorker(threading.Thread):
         self.lan_vuot_truoc = None
         self.goi_chon = ""          # mã TBMT người dùng chọn khi cửa sổ có nhiều tab Chào giá
         self.da_ghi_chao = None     # gói đã ghi nhận là tài khoản này có giá chào
+        self.viec = None         # generator tự mở / tìm gói đang chạy (mo_goi.py)
+        self.dia_chi = doc_json("goi_da_mo.json", {})     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu
         self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
@@ -255,10 +260,10 @@ class BrowserWorker(threading.Thread):
         except Exception as e:
             ghi_log("Không nạp được phiên đăng nhập cũ", str(e).splitlines()[0][:160], True)
 
-    def _dua_len_truoc(self):
+    def _dua_len_truoc(self, tab=None):
         """Đưa cửa sổ Chrome của Tool Bid lên trên cùng (bring_to_front chỉ chọn tab, không nổi cửa sổ trên Windows)."""
-        pg = self.ctx.pages[-1] if self.ctx.pages else self.ctx.new_page()
-        for p in self.ctx.pages:
+        pg = tab or (self.ctx.pages[-1] if self.ctx.pages else self.ctx.new_page())
+        for p in ([] if tab else self.ctx.pages):
             if p.url.startswith(("http://", "https://", "file:")):
                 pg = p
         mh = getattr(self, "page_mh", None) if self.rules else self._tim_tab_chao_gia()[0]
@@ -502,6 +507,70 @@ class BrowserWorker(threading.Thread):
                 "gia_tran": snap.gia_tran, "buoc_gia": snap.buoc_gia, "con_lai": snap.con_lai_giay,
                 "gia_thap_nhat": snap.gia_thap_nhat, "gia_cua_toi": snap.gia_cua_toi,
                 "hang": snap.thu_hang, "nhieu_lo": lo, "luc": time.time()}
+
+    # --- tự mở / tìm gói (mo_goi.py) ---
+    def _lam_viec(self, loai, arg):
+        if self.rules:                         # đọc giá và chốt giờ cần trọn luồng trình duyệt; không chen việc khác vào
+            cap_nhat(error="Bot đang chạy: không tự mở hay tìm gói khác lúc này.")
+            return
+        self._huy_viec()
+        ma = arg if loai == "mo" else ""
+
+        def bao(trang_thai, chu):
+            cap_nhat(viec={"loai": loai, "ma": ma, "trang_thai": trang_thai, "chu": chu})
+        bao("dang", "Đang mở cửa sổ muasamcong…")
+        if loai == "tim":
+            cap_nhat(tim=None)
+        if not self.ctx:
+            self._mo()
+        if not self.ctx:
+            bao("loi", STATE["error"] or "Không mở được cửa sổ muasamcong.")
+            return
+        cap_nhat(error="")
+        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi)
+        self.viec = m.mo(ma) if loai == "mo" else m.tim(arg, lambda ds, n: cap_nhat(tim={"ds": ds, "da_doc": n}))
+        self.viec_bao = bao
+
+    @staticmethod
+    def _ghi_mo_goi(dong):
+        try:
+            with (DATA / "nhat_ky" / "mo_goi.txt").open("a", encoding="utf-8") as f:
+                f.write(f"{datetime.now().isoformat(timespec='seconds')} [bản {VERSION}] {dong}\n")
+        except Exception:
+            pass
+
+    def _huy_viec(self, chu=""):
+        if self.viec:
+            self.viec.close()
+            self.viec = None
+            if chu:
+                self.viec_bao("loi", chu)
+
+    def _buoc_viec(self):
+        """Chạy một bước của việc đang làm. Trả về thời gian nghỉ."""
+        try:
+            return next(self.viec)
+        except StopIteration:
+            self._luu_dia_chi()
+        except mo_goi.LoiMoGoi as e:
+            self.viec_bao("loi", str(e))
+        except Exception as e:
+            self._ghi_mo_goi("lỗi: " + str(e).splitlines()[0][:300])
+            self.viec_bao("loi", "Không làm tiếp được: " + (str(e).splitlines() or [""])[0][:160])
+        self.viec = None
+        return 0.3
+
+    def _luu_dia_chi(self):
+        while len(self.dia_chi) > 300:
+            self.dia_chi.pop(next(iter(self.dia_chi)))
+        ghi_json("goi_da_mo.json", self.dia_chi)
+
+    def _nho_goi(self, ma, url):
+        """Gói đang ở tab Chào giá: nhớ địa chỉ phiên để lần sau mở thẳng, không cần tìm lại."""
+        if not ma or "/bidonlinefe/" not in url or (self.dia_chi.get(ma) or {}).get("phien") == url:
+            return
+        self.dia_chi[ma] = dict(self.dia_chi.pop(ma, {}), phien=url)
+        self._luu_dia_chi()
 
     # --- bot ---
     def _bat_dau(self, rules):
@@ -976,11 +1045,17 @@ class BrowserWorker(threading.Thread):
                 if cmd == "mo":
                     self._mo()
                 elif cmd == "dong":
+                    self._huy_viec("Đã dừng vì cửa sổ muasamcong đóng.")
                     self._dong(het=bool(arg))
                 elif cmd == "bat_dau" and not self.rules:
+                    self._huy_viec("Đã dừng để bật bot.")
                     self._bat_dau(arg)
                 elif cmd == "chon_goi":
                     self.goi_chon = arg
+                elif cmd in ("mo_goi", "tim_goi"):
+                    self._lam_viec(cmd[:-4], arg)
+                elif cmd == "huy_viec":
+                    self._huy_viec("Đã dừng.")
                 elif cmd == "dung" and self.rules:
                     self._ket_thuc(None, "Người dùng bấm dừng khẩn cấp")
                     cap_nhat(dot="do", act="Bot đã dừng. Bạn tự chào giá nếu cần.")
@@ -990,6 +1065,8 @@ class BrowserWorker(threading.Thread):
             except Exception as e:
                 cap_nhat(error=str(e).splitlines()[0][:200])
             try:
+                if self.ctx is None:
+                    self._huy_viec("Cửa sổ muasamcong đã đóng.")
                 if self.ctx is None and STATE["browser"] == "mo":
                     NG.khoa_chrome.nha()
                     cap_nhat(browser="dong", detected=None, cac_goi=[], canh_bao_trung="")
@@ -1009,12 +1086,15 @@ class BrowserWorker(threading.Thread):
                         else:
                             cap_nhat(canh_bao_trung="")
                         if mh:
+                            self._nho_goi(info["ma"], mh.page.url)
                             cap_nhat(hsdt=None)
                         elif time.monotonic() - getattr(self, "_luc_doc_hsdt", 0) > 3:
                             self._luc_doc_hsdt = time.monotonic()
                             cap_nhat(hsdt=self._doc_hsdt())
                         if time.monotonic() - getattr(self, "_luc_luu_phien", 0) > 5 and NG.la_phien_dau():
                             self._luu_phien()
+                        if self.viec:
+                            nghi = self._buoc_viec()
             except Exception as e:
                 cap_nhat(error=str(e).splitlines()[0][:200])
                 nghi = 1.0
@@ -1123,6 +1203,22 @@ class Handler(SimpleHTTPRequestHandler):
             WORKER.q.put(("mo", None))
         elif p == "/api/browser/close":
             WORKER.q.put(("dong", None))
+        elif p in ("/api/goi/mo", "/api/goi/tim"):
+            if DEMO:
+                return self._json({"ok": False, "message": "Bản chạy thử dùng trang giả lập, không tìm được gói trên muasamcong."})
+            if STATE["running"]:
+                return self._json({"ok": False, "message": "Bot đang chạy: dừng bot hoặc chờ hết phiên rồi mở gói khác."})
+            if p == "/api/goi/mo":
+                ma = mo_goi.chuan_ma(b.get("ma"))
+                if not ma:
+                    return self._json({"ok": False, "message": "Mã TBMT không đúng dạng (ví dụ IB2600633120)."})
+                WORKER.q.put(("mo_goi", ma))
+            else:
+                so = lambda k: int(re.sub(r"\D", "", str(b.get(k) or "")) or 0)
+                WORKER.q.put(("tim_goi", {"tu_khoa": str(b.get("tu_khoa") or "").strip()[:200], "khu_vuc": str(b.get("khu_vuc") or "")[:200],
+                                          "gia_tu": so("gia_tu"), "gia_den": so("gia_den"), "con_han": b.get("con_han") is not False}))
+        elif p == "/api/goi/huy":
+            WORKER.q.put(("huy_viec", None))
         elif p == "/api/start":
             bq = ban_quyen()
             if not bq["valid"]:
