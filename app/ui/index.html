@@ -82,6 +82,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <div class="logo">Tool<b>Bid</b></div>
   <nav aria-label="Mục chính"><a href="#prep" data-s="prep">Phiên chào giá</a><a href="#history" data-s="history">Lịch sử</a><a href="#setup" data-s="setup">Cài đặt</a></nav>
   <a href="#setup" id="licChip" style="margin-left:auto;font-size:13px;color:#bdbdbd"></a>
+  <span id="verChip" style="font-size:13px;color:#fff;font-weight:700;border:1px solid #555;padding:2px 8px;margin-left:10px"></span>
   <div class="hstate" style="margin-left:18px"><span class="dot" id="hDot"></span><span id="hText">Chưa chạy</span>
     <button type="button" id="quitB" style="margin-left:14px;min-height:36px;padding:0 12px;border:1px solid #555;background:transparent;color:#d6d6d6;cursor:pointer">Thoát</button></div>
 </header>
@@ -614,7 +615,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';

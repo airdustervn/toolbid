@@ -112,7 +112,9 @@ $('btn-dong').onclick = () => $('modal').style.display = 'none';
 $('btn-ls').onclick = () => { $('ls').innerHTML = '<tr><th>Lần</th><th>Thời gian chào giá</th><th>Giá dự thầu</th></tr>' +
   bids.filter(b => b.ai === 'Tôi').map((b, i) => `<tr><td>Lần ${i + 1}</td><td>${new Date(b.t).toLocaleString('vi-VN')}</td><td>${f(b.gia)}</td></tr>`).join(''); $('hist').style.display = 'block'; };
 $('btn-dong-ls').onclick = () => $('hist').style.display = 'none';
-chao('Đối thủ', TRAN - 2 * BUOC);
+// dt / toi: giá ban đầu của đối thủ / của mình (dựng lại tình huống thật, vd gói IB2600633120)
+if (q.get('toi')) bids.push({ai: 'Tôi', gia: +q.get('toi'), t: now() - 60000});
+chao('Đối thủ', +(q.get('dt') || TRAN - 2 * BUOC));
 setInterval(() => { if (left() <= 0 || hangCua('Đối thủ') === 1) return; const m = rank()[0].gia - BUOC; if (m >= SAN_DT) chao('Đối thủ', m); ve(); }, NHIP * 1000);
 if (BAN && SAN_B) setTimeout(() => { const g = TRAN - Math.floor((TRAN - SAN_B) / BUOC) * BUOC; chao('Đối thủ B', g); ve(); }, end - now() - BAN * 1000);
 window.__ketQua = () => rank().map(b => ({ai: b.ai, gia: b.gia, con_lai: +((end - b.t) / 1000).toFixed(2)}));

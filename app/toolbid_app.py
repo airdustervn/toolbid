@@ -727,7 +727,7 @@ class BrowserWorker(threading.Thread):
                 ghi_log(f"Chào {d.gia:,} đ".replace(",", "."), "thành công · " + d.ly_do)
                 canh_bao(f"Đã chào {d.gia:,} đ (lần {st.so_lan_da_bid})".replace(",", "."))
             except Exception as e:
-                ghi_log("Lỗi chào giá", str(e).splitlines()[0][:200], True)
+                ghi_log("Lỗi chào giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:200], True)
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
         return 0.3 if gan_het else 1.0
@@ -820,7 +820,7 @@ class BrowserWorker(threading.Thread):
                 c["da_dien"] = True
                 ghi_log("Điền sẵn", f"{v(c['gia'])} đ, đã nhấn Enter kiểm tra đơn giá; sẽ bấm khi còn {end - fire:.2f} giây")
             except Exception as e:
-                ghi_log("Lỗi điền sẵn", str(e).splitlines()[0][:160], True)
+                ghi_log("Lỗi điền sẵn", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
         if c["da_dien"] and not c.get("da_kiem_tra") and left <= 4:
             c["da_kiem_tra"] = True                  # trang có thể đã vẽ lại ô nhập khi đối thủ chào → điền lại
             try:
@@ -829,7 +829,7 @@ class BrowserWorker(threading.Thread):
                     self.page_mh.dien_gia(c["gia"])
                     ghi_log("Điền lại", f"ô giá đang là '{cb.get('gia_o')}', đã điền lại {v(c['gia'])} đ")
             except Exception as e:
-                ghi_log("Lỗi kiểm tra ô giá", str(e).splitlines()[0][:160], True)
+                ghi_log("Lỗi kiểm tra ô giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
         if c["da_dien"] and not c["da_chot"] and fire - time.monotonic() <= 1.0:
             c["da_chot"] = True
             self._ban_chot(end, fire, mot_chieu, nguon)
@@ -853,7 +853,7 @@ class BrowserWorker(threading.Thread):
                 cb = mh.chuan_bi_bam(False)
         except Exception as e:
             cb = None
-            ghi_log("Lỗi chuẩn bị bấm", str(e).splitlines()[0][:160], True)
+            ghi_log("Lỗi chuẩn bị bấm", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
         # chờ chính xác: ngủ tới sát giờ rồi quay vòng vài ms cuối
         while True:
             r = fire - time.monotonic()
@@ -880,7 +880,7 @@ class BrowserWorker(threading.Thread):
                     mh.bam_nhanh(cb)
                     t_bam.append(t)
                 except Exception as e:
-                    ghi_log("Lỗi bấm chốt", str(e).splitlines()[0][:160], True)
+                    ghi_log("Lỗi bấm chốt", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
                     t_bam.append(time.monotonic())
                 lan += 1
                 han_cho = time.monotonic() + max(0.3, 2 * mot_chieu + 0.2)
@@ -888,6 +888,9 @@ class BrowserWorker(threading.Thread):
                 if mh.da_chao_thanh_cong():
                     ket_qua = "ok"
                     break
+                hop = mh.xac_nhan_neu_co()          # hộp "Bạn có chắc chắn chào giá?": bấm Đồng ý ngay
+                if hop:
+                    ghi_log("Xác nhận chào giá", "Tool Bid đã bấm Đồng ý: " + hop)
             except Exception:
                 pass
             if now > end + 3:
