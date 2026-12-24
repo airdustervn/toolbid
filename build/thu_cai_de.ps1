@@ -41,7 +41,10 @@ Cai $BoCai 'cai-de'
 if (Tien-Trinh) { throw 'sau khi cài đè vẫn còn tiến trình cũ' }
 if ($nodeNgoai.HasExited) { throw 'bộ cài đã đóng nhầm Node.js khác trên máy' }
 Mo-ToolBid
-Cai "$App\unins000.exe" 'go-bo'
+Cai (Get-ChildItem "$App\unins*.exe" | Select-Object -First 1).FullName 'go-bo'
 if (Tien-Trinh) { throw 'sau khi gỡ bỏ vẫn còn tiến trình' }
 $nodeNgoai.Kill()
+# Trình gỡ tự xóa mình sau cùng: chờ xong hẳn để lần thử kế tiếp bắt đầu sạch.
+for ($i = 0; $i -lt 60 -and (Test-Path "$App\unins*.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+Start-Sleep 2
 Write-Host 'Cài đè, chạy lại và gỡ bỏ đều được.'
