@@ -19,7 +19,7 @@ function Mo-ToolBid {
     while ((Get-Date) -lt $han) {
         try {
             $s = Invoke-RestMethod http://127.0.0.1:8765/api/state -TimeoutSec 3
-            if (-not $daMo) { Invoke-RestMethod http://127.0.0.1:8765/api/browser/open -Method Post -ContentType application/json -Body '{}' | Out-Null; $daMo = $true }
+            if (-not $daMo) { Invoke-RestMethod http://127.0.0.1:8765/api/browser/open -Method Post -ContentType application/json -Body '{}' -TimeoutSec 20 | Out-Null; $daMo = $true }
             if ($s.browser -eq 'mo') { break }
             if ($s.error) { throw "Tool Bid báo: $($s.error)" }
         } catch [System.Net.Http.HttpRequestException], [System.OperationCanceledException] { }
@@ -30,6 +30,9 @@ function Mo-ToolBid {
     if (-not ($tt | Where-Object Name -eq 'node')) { throw 'không thấy node.exe của Tool Bid' }
     Write-Host "Tool Bid $($s.version) đang chạy: $(($tt | ForEach-Object { "$($_.Name) [$($_.Description)]" }) -join ', ')"
 }
+
+# Hỏng giữa chừng thì tắt các chương trình bài này đã bật, nếu không bước thử sẽ treo theo chúng.
+trap { Write-Host "HỎNG: $_"; Tien-Trinh | Stop-Process -Force; if ($nodeNgoai -and -not $nodeNgoai.HasExited) { $nodeNgoai.Kill() }; break }
 
 Cai $BoCai 'cai-moi'
 Mo-ToolBid

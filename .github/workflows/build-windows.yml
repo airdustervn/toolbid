@@ -5,7 +5,7 @@ name: Build Tool Bid
 on:
   workflow_dispatch:
     inputs:
-      chan_doan: { description: "Chỉ chẩn đoán bài thử tự mở nhiều gói, không đóng gói", type: boolean, default: false }
+      chan_doan: { description: "Chỉ thử lặp lại cài đè và tự mở nhiều gói trên 3 máy, không tạo bản phát hành", type: boolean, default: false }
   push:
     tags: ["v*"]
 jobs:
@@ -17,8 +17,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install playwright==1.63.0 "cryptography>=42" "openpyxl>=3.1"
-      - run: python build/thu_mo_nhieu_goi.py
+      - run: python -m pip install playwright==1.63.0 pyinstaller==6.11.1 "cryptography>=42" "openpyxl>=3.1"
+      - run: >
+          pyinstaller --noconfirm --clean --windowed --name ToolBid
+          --icon app/toolbid.ico --paths app
+          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;."
+          --collect-all playwright
+          app/launcher.py
+      - shell: pwsh
+        env: { TOOLBID_VERSION: "0.0.0" }
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc build/installer.iss
+      - name: Cài, cài đè, gỡ bỏ 8 lần liền
+        shell: pwsh
+        timeout-minutes: 12
+        run: 1..8 | ForEach-Object { "--- lần $_ $(Get-Date -Format T)"; ./build/thu_cai_de.ps1 }
+      - run: python build/thu_mo_nhieu_goi.py dist/ToolBid/ToolBid.exe
         env: { PYTHONUTF8: "1" }
   build:
     if: ${{ !inputs.chan_doan }}
@@ -56,6 +73,7 @@ jobs:
           & $iscc build/installer.iss
       - name: Thử cài đè khi Tool Bid đang chạy
         shell: pwsh
+        timeout-minutes: 10
         run: ./build/thu_cai_de.ps1
       - name: Thử nhiều gói, nhiều tài khoản cùng lúc (trang giả lập)
         env:
