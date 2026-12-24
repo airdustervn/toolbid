@@ -166,6 +166,7 @@ class ManHinhMuaSamCong:
 
     def chup(self):
         text = re.sub(r"[ \t ]+", " ", self.page.locator("body").inner_text(timeout=3000))
+        self.van_ban = text              # để biết màn hình vừa đọc là của gói nào
         gia_tran, buoc = self._gia(text, "gia_tran"), self._gia(text, "buoc_gia")
         if not gia_tran or not buoc:
             raise RuntimeError("Không thấy 'Giá trần' / 'Bước giá' – đang ở đúng tab 'Chào giá' chưa?")
@@ -463,6 +464,22 @@ class ManHinhMuaSamCong:
                     raise HopThoaiLa(f"Hộp xác nhận ghi giá khác {gia:,} đ – đã bấm {khong or 'không gì'}: {text}".replace(",", "."))
             time.sleep(0.01)
         return None
+
+    def nut_co_dang_mo(self, gia):
+        """Hộp xác nhận ĐÚNG giá còn mở thì trả về toạ độ nút Có lúc này (hộp có thể vừa dịch chỗ), không thì None."""
+        h = self.hop_thoai()
+        text = unicodedata.normalize("NFC", h["text"]) if h else ""
+        if not re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I) or gia not in self._so_trong(text):
+            return None
+        dy = {x.lower() for x in self._NUT_DONG_Y}
+        return next((v for k, v in h.get("toa", {}).items() if unicodedata.normalize("NFC", k).lower() in dy), None)
+
+    def dong_hop_xac_nhan(self):
+        """Bấm Không trên hộp xác nhận đang mở (giá trong hộp đã cũ)."""
+        h = self.hop_thoai()
+        nhan = next((n for n in (h or {}).get("nut", []) if unicodedata.normalize("NFC", n).lower() in ("không", "hủy", "huỷ", "cancel")), None)
+        if nhan:
+            self._bam_nut_hop(nhan, h)
 
     def bam_toa_do(self, xy):
         self.page.mouse.click(xy[0], xy[1])

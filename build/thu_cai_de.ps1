@@ -19,7 +19,7 @@ function Mo-ToolBid {
     while ((Get-Date) -lt $han) {
         try {
             $s = Invoke-RestMethod http://127.0.0.1:8765/api/state -TimeoutSec 3
-            if (-not $daMo) { Invoke-RestMethod http://127.0.0.1:8765/api/browser/open -Method Post -ContentType application/json -Body '{}' | Out-Null; $daMo = $true }
+            if (-not $daMo) { Invoke-RestMethod http://127.0.0.1:8765/api/browser/open -Method Post -ContentType application/json -Body '{}' -TimeoutSec 20 | Out-Null; $daMo = $true }
             if ($s.browser -eq 'mo') { break }
             if ($s.error) { throw "Tool Bid báo: $($s.error)" }
         } catch [System.Net.Http.HttpRequestException], [System.OperationCanceledException] { }
@@ -31,6 +31,9 @@ function Mo-ToolBid {
     Write-Host "Tool Bid $($s.version) đang chạy: $(($tt | ForEach-Object { "$($_.Name) [$($_.Description)]" }) -join ', ')"
 }
 
+# Hỏng giữa chừng thì tắt các chương trình bài này đã bật, nếu không bước thử sẽ treo theo chúng.
+trap { Write-Host "HỎNG: $_"; Tien-Trinh | Stop-Process -Force; if ($nodeNgoai -and -not $nodeNgoai.HasExited) { $nodeNgoai.Kill() }; break }
+
 Cai $BoCai 'cai-moi'
 Mo-ToolBid
 $nodeNgoai = Start-Process (Get-Command node).Source -ArgumentList '-e', 'setTimeout(()=>{},900000)' -PassThru
@@ -38,7 +41,10 @@ Cai $BoCai 'cai-de'
 if (Tien-Trinh) { throw 'sau khi cài đè vẫn còn tiến trình cũ' }
 if ($nodeNgoai.HasExited) { throw 'bộ cài đã đóng nhầm Node.js khác trên máy' }
 Mo-ToolBid
-Cai "$App\unins000.exe" 'go-bo'
+Cai (Get-ChildItem "$App\unins*.exe" | Select-Object -First 1).FullName 'go-bo'
 if (Tien-Trinh) { throw 'sau khi gỡ bỏ vẫn còn tiến trình' }
 $nodeNgoai.Kill()
+# Trình gỡ tự xóa mình sau cùng: chờ xong hẳn để lần thử kế tiếp bắt đầu sạch.
+for ($i = 0; $i -lt 60 -and (Test-Path "$App\unins*.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+Start-Sleep 2
 Write-Host 'Cài đè, chạy lại và gỡ bỏ đều được.'

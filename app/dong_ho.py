@@ -147,6 +147,12 @@ class DongHoMayChu:
         """Ước lượng thời gian gói tin đi từ máy mình tới máy chủ (≈ RTT nhỏ nhất / 2)."""
         return (self.rtt_min or 0.1) / 2
 
+    def dao_dong(self):
+        """Mạng chập chờn tới mức nào: thời gian khứ hồi ở mức chậm (9/10 số lần) trừ mức nhanh nhất, giây."""
+        with self._lock:
+            r = sorted(t1 - t0 for t0, t1, _ in self.mau)
+        return r[min(len(r) - 1, int(len(r) * 0.9))] - r[0] if len(r) >= 5 else 0.0
+
     def gio_may_chu(self):
         l = self.lech()
         return None if l is None else time.monotonic() + l

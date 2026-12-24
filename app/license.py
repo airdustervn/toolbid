@@ -87,6 +87,25 @@ class License:
         except Exception:
             pass
 
+    def nap_lai(self):
+        """Nhiều phiên Tool Bid dùng chung một giấy phép: đọc lại khi phiên khác vừa đổi tệp."""
+        try:
+            luc = os.stat(self.path).st_mtime_ns
+        except FileNotFoundError:
+            luc = 0
+        except OSError:
+            return
+        if luc == getattr(self, "_luc_tep", None):
+            return
+        try:
+            token = None
+            if luc:
+                with open(self.path, encoding="utf-8") as f:
+                    token = json.load(f).get("token")
+            self.token, self._luc_tep = token, luc
+        except Exception:
+            pass
+
     # ---- máy chủ ----
     def _post(self, action, key):
         body = json.dumps({"action": action, "key": key, "machine_id": self.mid,
