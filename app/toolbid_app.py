@@ -31,14 +31,15 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from engine import Rules, Snapshot, State, quyet_dinh
-from bot import ManHinhMuaSamCong, gio_sang_epoch
+from bot import HopThoaiLa, ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
 import hsdt
+import xac_nhan_giam
 from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.0"
+VERSION = "1.4.10"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -78,7 +79,15 @@ def ghi_json(name, obj):
 
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
+SETTINGS.setdefault("tu_dong_y_giam_gia", True)
+SETTINGS.setdefault("tu_bam_co", True)              # tự bấm "Có" khi muasamcong hỏi xác nhận chào giá
+ManHinhMuaSamCong.tu_bam_co = bool(SETTINGS["tu_bam_co"])      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
 SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
+if not SETTINGS.get("pt_tuy_chon_141"):
+    # Bản 1.2/1.3 lưu sẵn "bắt buộc" = True vào cai_dat.json: chuyển về tùy chọn một lần, người dùng tự bật lại nếu muốn.
+    SETTINGS["bat_buoc_phan_tich"] = False
+    SETTINGS["pt_tuy_chon_141"] = True
+    ghi_json("cai_dat.json", SETTINGS)
 (DATA / "phan_tich").mkdir(exist_ok=True)
 HISTORY = doc_json("lich_su.json", [])
 
@@ -152,6 +161,7 @@ class BrowserWorker(threading.Thread):
         self.csv = None
         self.bao_san = False
         self.lan_vuot_truoc = None
+        self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
     def _profile(self):
@@ -173,10 +183,15 @@ class BrowserWorker(threading.Thread):
                     try:
                         goc = pg.evaluate("location.origin")
                         ss[goc] = pg.evaluate("Object.fromEntries(Object.entries(sessionStorage))")
+                        self.ls_da_doc[goc] = pg.evaluate(
+                            "Object.entries(localStorage).map(([name, value]) => ({name, value}))")
                     except Exception:
                         pass
-            st = self.ctx.storage_state()
-            st["session_storage"] = ss
+            # Không dùng ctx.storage_state(): với các trang đã rời đi (vd trang đăng nhập), Playwright mở một tab tạm
+            # để đọc localStorage rồi đóng lại, mỗi 5 giây một lần → màn hình Chrome chớp liên tục.
+            st = {"cookies": self.ctx.cookies(),
+                  "origins": [{"origin": g, "localStorage": v} for g, v in self.ls_da_doc.items() if v],
+                  "session_storage": ss}
             f = self._file_phien()
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
@@ -347,6 +362,18 @@ class BrowserWorker(threading.Thread):
                 continue
         return None
 
+    def _dong_y_giam_gia(self):
+        """Hộp thoại "đồng ý giảm giá" của muasamcong: bấm Đồng ý nếu người dùng bật chế độ này."""
+        if not SETTINGS.get("tu_dong_y_giam_gia"):
+            return
+        for pg in list(self.ctx.pages if self.ctx else []):
+            try:
+                da = xac_nhan_giam.thu_bam(pg)
+            except Exception:
+                continue
+            if da:
+                ghi_log("Đồng ý giảm giá", "Tool Bid đã bấm Đồng ý: " + da)
+
     def _thong_tin_goi(self, mh, snap):
         try:
             text = mh.page.locator("body").inner_text(timeout=2000)
@@ -409,7 +436,7 @@ class BrowserWorker(threading.Thread):
         self.chot = None
         if rules.get("kieu") == "chot":
             base = max(int(rules.get("gia_chot") or 0), r.gia_san)
-            gia_chot = snap.gia_tran - ((snap.gia_tran - base) // snap.buoc_gia) * snap.buoc_gia   # làm tròn LÊN theo lưới, không dưới giá sàn
+            gia_chot = base   # chốt đúng giá sàn bạn nhập (muasamcong nhận giá lẻ, không cần khớp lưới tính từ giá trần)
             truoc = rules.get("truoc_gio_dong_giay")
             truoc = float(truoc) if truoc not in (None, "") else 0.5
             gio_dong = None
@@ -417,6 +444,14 @@ class BrowserWorker(threading.Thread):
                 gio_dong = gio_sang_epoch(str(rules["gio_dong"]))
                 if gio_dong is None:
                     cap_nhat(error="Giờ đóng phiên không đúng dạng (ví dụ 10:00:00).")
+                    return
+                # Ô chỉ có giờ, không có ngày: chọn ngày khớp nhất với đồng hồ "Thời gian còn lại" trên trang
+                # (vd hôm nay 10:54 nhập 14:00:00 mà trang còn 1 ngày 3 giờ → 14:00 ngày mai).
+                uoc = time.time() + snap.con_lai_giay
+                gio_dong = min((gio_dong + k * 86400 for k in range(-1, 15)), key=lambda e: abs(e - uoc))
+                if abs(gio_dong - uoc) > 120:
+                    cap_nhat(error=f"Giờ đóng bạn nhập lệch {abs(gio_dong - uoc) / 60:.0f} phút so với đồng hồ trên trang. "
+                                   "Kiểm tra lại hoặc để trống ô Giờ đóng phiên.")
                     return
             dh = None
             if mh.page.url.startswith(("http://", "https://")):
@@ -428,6 +463,7 @@ class BrowserWorker(threading.Thread):
                          "dong_ho": dh, "da_dong_bo_lai": False, "nguon_bao": None}
             r.bat_dau_truoc_ket_thuc_giay, r.chot_cuoi_giay = 0, 0
         self.rules, self.st, self.page_mh = r, State(), mh
+        mh.ma_goi = info["ma"]          # trước mỗi lần bấm, kiểm tra tab vẫn là gói này
         self.bao_san, self.lan_vuot_truoc, self.de_xuat_cuoi, self.last_snap = False, None, None, snap
         ten = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + (info["ma"] or "phien")
         self.csv = (DATA / "nhat_ky" / f"{ten}.csv").open("w", encoding="utf-8-sig")
@@ -494,6 +530,7 @@ class BrowserWorker(threading.Thread):
                     canh_bao("MẤT MÀN HÌNH CHÀO GIÁ – vào xử lý tay ngay!")
                     ghi_log("Cảnh báo", "không đọc được màn hình 5 lần liên tiếp", True)
                 return 1.0
+            mh.ma_goi = getattr(self.page_mh, "ma_goi", "")
             self.page_mh = mh
             self.t_doc = (t_doc0, time.monotonic())
         st.loi = 0
@@ -554,11 +591,18 @@ class BrowserWorker(threading.Thread):
                     STATE["n_bid"] += 1
                 ghi_log(f"Chào {d.gia:,} đ".replace(",", "."), "thành công · " + d.ly_do)
                 canh_bao(f"Đã chào {d.gia:,} đ (lần {st.so_lan_da_bid})".replace(",", "."))
+            except HopThoaiLa as e:
+                st.lan_bid_cuoi = time.monotonic()
+                if getattr(self, "_hop_la", None) != str(e):      # ghi 1 lần cho mỗi hộp, không bấm lặp
+                    self._hop_la = str(e)
+                    ghi_log("Hộp thoại lạ – chưa bấm", f"[bản {VERSION}] {e}", True)
+                    canh_bao("muasamcong đang hiện hộp thoại Tool Bid không nhận ra – vào xem ngay")
+                return 1.0
             except Exception as e:
-                ghi_log("Lỗi chào giá", str(e).splitlines()[0][:200], True)
+                ghi_log("Lỗi chào giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:200], True)
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
-        return 0.3 if gan_het else 1.0
+        return 0.25 if gan_het else 0.4       # đọc màn hình dày hơn để phát hiện mất hạng nhanh (chỉ đọc chữ, nhẹ)
 
     # ---------------- Chốt giây cuối ----------------
     def _cap_nhat_tick(self, snap):
@@ -628,7 +672,8 @@ class BrowserWorker(threading.Thread):
             dh.dong_bo_lai()                       # đo lại giờ máy chủ ngay trước giờ chốt
         if dh and left <= 8:
             dh.dung()                              # thôi hỏi giờ, nhường mạng cho lệnh chào giá
-        if snap.gia_cua_toi is not None and snap.gia_cua_toi <= c["gia"]:
+        if snap.gia_cua_toi is not None and snap.gia_cua_toi - snap.buoc_gia < c["gia"]:
+            # giá mới phải thấp hơn giá của mình ít nhất 1 bước: đã ở (gần) giá chốt, không hạ thêm được
             cap_nhat(dot="xanh", act=f"Đã ở giá chốt {v(snap.gia_cua_toi)} đ", why="Chờ hết phiên")
             return 0.2 if left < 30 else 1.0
         if c["giu_hang"] and left > 15 and not c["da_chot"]:
@@ -647,7 +692,7 @@ class BrowserWorker(threading.Thread):
                 c["da_dien"] = True
                 ghi_log("Điền sẵn", f"{v(c['gia'])} đ, đã nhấn Enter kiểm tra đơn giá; sẽ bấm khi còn {end - fire:.2f} giây")
             except Exception as e:
-                ghi_log("Lỗi điền sẵn", str(e).splitlines()[0][:160], True)
+                ghi_log("Lỗi điền sẵn", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
         if c["da_dien"] and not c.get("da_kiem_tra") and left <= 4:
             c["da_kiem_tra"] = True                  # trang có thể đã vẽ lại ô nhập khi đối thủ chào → điền lại
             try:
@@ -656,7 +701,7 @@ class BrowserWorker(threading.Thread):
                     self.page_mh.dien_gia(c["gia"])
                     ghi_log("Điền lại", f"ô giá đang là '{cb.get('gia_o')}', đã điền lại {v(c['gia'])} đ")
             except Exception as e:
-                ghi_log("Lỗi kiểm tra ô giá", str(e).splitlines()[0][:160], True)
+                ghi_log("Lỗi kiểm tra ô giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
         if c["da_dien"] and not c["da_chot"] and fire - time.monotonic() <= 1.0:
             c["da_chot"] = True
             self._ban_chot(end, fire, mot_chieu, nguon)
@@ -680,7 +725,22 @@ class BrowserWorker(threading.Thread):
                 cb = mh.chuan_bi_bam(False)
         except Exception as e:
             cb = None
-            ghi_log("Lỗi chuẩn bị bấm", str(e).splitlines()[0][:160], True)
+            ghi_log("Lỗi chuẩn bị bấm", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
+        # muasamcong hỏi "Bạn có xác nhận chào giá ...?" (Không / Có): mở sẵn hộp này trước giờ bắn,
+        # tới giờ chỉ bấm "Có" – chính cú bấm "Có" mới gửi giá lên máy chủ, nên giờ bắn tính theo cú bấm này.
+        san = None
+        if cb and fire - time.monotonic() > 0.35:
+            try:
+                san = mh.mo_hop_xac_nhan(c["gia"], cb, cho=max(0.2, min(0.6, fire - time.monotonic() - 0.1)))
+            except HopThoaiLa as e:
+                ghi_log("Hộp xác nhận lúc chốt – không bấm Có", f"[bản {VERSION}] {e}", True)
+                san = None
+            except Exception as e:
+                ghi_log("Lỗi mở hộp xác nhận", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
+            if san and san[0] == "da_chao":
+                ghi_log("Chốt sớm", "trang không hỏi xác nhận nên giá đã gửi ngay khi mở hộp (sớm hơn dự kiến dưới 1 giây)", True)
+            elif san and san[0] == "san":
+                ghi_log("Hộp xác nhận đã mở sẵn", san[2][:160])
         # chờ chính xác: ngủ tới sát giờ rồi quay vòng vài ms cuối
         while True:
             r = fire - time.monotonic()
@@ -704,10 +764,15 @@ class BrowserWorker(threading.Thread):
                             mh.dien_gia(c["gia"])
                             cb = mh.chuan_bi_bam(False)
                     t = time.monotonic()
-                    mh.bam_nhanh(cb)
+                    if lan == 0 and san and san[0] == "san":
+                        mh.bam_toa_do(san[1])          # bấm "Có" trên hộp đã mở sẵn
+                    elif lan == 0 and san and san[0] == "da_chao":
+                        pass
+                    else:
+                        mh.bam_nhanh(cb)
                     t_bam.append(t)
                 except Exception as e:
-                    ghi_log("Lỗi bấm chốt", str(e).splitlines()[0][:160], True)
+                    ghi_log("Lỗi bấm chốt", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
                     t_bam.append(time.monotonic())
                 lan += 1
                 han_cho = time.monotonic() + max(0.3, 2 * mot_chieu + 0.2)
@@ -715,6 +780,19 @@ class BrowserWorker(threading.Thread):
                 if mh.da_chao_thanh_cong():
                     ket_qua = "ok"
                     break
+                hop = mh.xac_nhan_neu_co(c["gia"])   # hộp "Bạn có chắc chắn chào giá X?": đúng giá thì bấm đồng ý ngay
+                if hop:
+                    if hop[0] == "ok":
+                        ket_qua = "ok"
+                        break
+                    if hop[0] == "da_xac_nhan":
+                        ghi_log("Xác nhận chào giá", "Tool Bid đã bấm đồng ý: " + hop[1])
+                        han_cho = time.monotonic() + max(0.3, 2 * mot_chieu + 0.2)   # chờ hệ thống trả lời, chưa bấm lại
+                    elif not c.get("hop_" + hop[0] + hop[1]):
+                        c["hop_" + hop[0] + hop[1]] = True
+                        ghi_log("Hộp thoại lúc chốt" + (" – chưa bấm" if hop[0] == "la" else ""), f"[bản {VERSION}] {hop[1]}", True)
+                        if hop[0] == "la":
+                            lan = 99                  # không bấm Chào giá thêm khi có hộp lạ
             except Exception:
                 pass
             if now > end + 3:
@@ -761,6 +839,7 @@ class BrowserWorker(threading.Thread):
                 else:
                     nghi = 1.0
                     if self.ctx:
+                        self._dong_y_giam_gia()
                         mh, snap = self._tim_tab_chao_gia()
                         cap_nhat(detected=self._thong_tin_goi(mh, snap) if mh else None)
                         if mh:
@@ -816,6 +895,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        # Không cho cửa sổ giao diện giữ bản cũ của index.html sau khi cài bản mới.
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -902,7 +987,9 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/mode":
             cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
         elif p == "/api/settings":
-            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich"):
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia", "tu_bam_co"):
+                if k == "tu_bam_co" and k in b:
+                    ManHinhMuaSamCong.tu_bam_co = bool(b[k])
                 if k in b:
                     SETTINGS[k] = b[k]
             if "telegram" in b:
@@ -946,12 +1033,32 @@ def mo_giao_dien(url):
 
 
 def dang_chay_san(port):
-    """Nếu Tool Bid đã mở rồi thì chỉ hiện lại giao diện, không mở bản thứ hai."""
+    """Nếu Tool Bid đã mở rồi thì chỉ hiện lại giao diện, không mở bản thứ hai.
+
+    Bản đang chạy là bản CŨ (vừa cài đè bản mới): tắt bản cũ để chạy bản mới, trừ khi bot đang chạy phiên.
+    """
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=1.5) as r:
-            return json.loads(r.read()).get("version") is not None
+            s = json.loads(r.read())
     except Exception:
         return False
+    if s.get("version") is None:
+        return False
+    if s.get("version") == VERSION or s.get("running"):
+        return True
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=3).read()
+    except Exception:
+        pass
+    for _ in range(40):                    # chờ bản cũ nhả cổng
+        time.sleep(0.25)
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=0.5)
+        except Exception:
+            return False
+    return True
 
 
 def main():

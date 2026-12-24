@@ -46,7 +46,7 @@
     <div class="me">
       <div class="rank">Hạng<div id="hang"></div></div>
       <div>Giá của bạn hiện tại: <span class="big"><span id="mine">_</span> VND</span></div>
-      <div style="margin-top:10px"><input id="gia" placeholder="Vui lòng chào giá tại đây!"> <button type="button" id="btn-chao">Chào giá</button></div>
+      <div style="margin-top:10px"><input id="gia" placeholder="Điền tổng giá chào tại đây!"> <button type="button" id="btn-chao">Chào giá</button></div>
       <div id="tip"></div>
       <div style="font-size:12px">Để thay đổi trọng số, vui lòng quay lại bước số 2</div>
     </div>
@@ -58,6 +58,7 @@
   </div>
 </div>
 <div id="modal"><div class="box"><p id="msg"></p><button type="button" id="btn-dong">Đóng</button></div></div>
+<div id="xn" style="display:none;position:fixed;inset:0;background:#0005"><div class="box" style="background:#fff;width:380px;margin:22vh auto;padding:18px;border-radius:8px;text-align:center"><p id="xn-msg"></p><button type="button" id="btn-khong">Không</button> <button type="button" id="btn-co">Có</button></div></div>
 <div id="hist"><div class="box"><b>Lịch sử chào giá</b><table id="ls"></table><button type="button" id="btn-dong-ls">Đóng</button></div></div>
 <script>
 const q = new URLSearchParams(location.search);
@@ -94,8 +95,19 @@ function ve() {
 $('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
 $('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
 let dangGui = false, matLanDau = q.get('mat_lan_dau') === '1';   // giả lập lần bấm đầu bị rớt mạng
+// Như trang thật: bấm "Chào giá" chỉ mở hộp "Bạn có xác nhận chào giá ...?" (Không / Có); bấm "Có" mới gửi giá.
+const XN = q.get('xac_nhan') !== '0';
+$('btn-khong').onclick = () => $('xn').style.display = 'none';
 $('btn-chao').onclick = () => {
-  if ($('modal').style.display === 'block' || dangGui) return;
+  if ($('modal').style.display === 'block' || $('xn').style.display === 'block' || dangGui) return;
+  if (XN) { const g = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''), low = rank()[0] ? rank()[0].gia : TRAN;
+    $('xn-msg').textContent = `Bạn có xác nhận chào giá: ${f(g)} VND ? Giảm ${((low - g) / low * 100).toFixed(2).replace('.', ',')} % so với giá thấp nhất. Lưu ý: Nhà thầu phải tự chịu trách nhiệm đối với giá dự thầu do Nhà thầu chào.`;
+    $('xn').style.display = 'block'; return; }
+  gui();
+};
+$('btn-co').onclick = () => { $('xn').style.display = 'none'; gui(); };
+function gui() {
+  if (dangGui) return;
   if (matLanDau) { matLanDau = false; return; }
   const gia = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, '');
   const kt = daKiemTra === gia;
@@ -111,7 +123,9 @@ $('btn-dong').onclick = () => $('modal').style.display = 'none';
 $('btn-ls').onclick = () => { $('ls').innerHTML = '<tr><th>Lần</th><th>Thời gian chào giá</th><th>Giá dự thầu</th></tr>' +
   bids.filter(b => b.ai === 'Tôi').map((b, i) => `<tr><td>Lần ${i + 1}</td><td>${new Date(b.t).toLocaleString('vi-VN')}</td><td>${f(b.gia)}</td></tr>`).join(''); $('hist').style.display = 'block'; };
 $('btn-dong-ls').onclick = () => $('hist').style.display = 'none';
-chao('Đối thủ', TRAN - 2 * BUOC);
+// dt / toi: giá ban đầu của đối thủ / của mình (dựng lại tình huống thật, vd gói IB2600633120)
+if (q.get('toi')) bids.push({ai: 'Tôi', gia: +q.get('toi'), t: now() - 60000});
+chao('Đối thủ', +(q.get('dt') || TRAN - 2 * BUOC));
 setInterval(() => { if (left() <= 0 || hangCua('Đối thủ') === 1) return; const m = rank()[0].gia - BUOC; if (m >= SAN_DT) chao('Đối thủ', m); ve(); }, NHIP * 1000);
 if (BAN && SAN_B) setTimeout(() => { const g = TRAN - Math.floor((TRAN - SAN_B) / BUOC) * BUOC; chao('Đối thủ B', g); ve(); }, end - now() - BAN * 1000);
 window.__ketQua = () => rank().map(b => ({ai: b.ai, gia: b.gia, con_lai: +((end - b.t) / 1000).toFixed(2)}));

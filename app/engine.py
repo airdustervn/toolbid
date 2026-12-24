@@ -75,11 +75,14 @@ def quyet_dinh(s: Snapshot, r: Rules, st: State, bay_gio: float) -> Decision:
     if s.gia_cua_toi is not None:
         gia_moi = min(gia_moi, s.gia_cua_toi - s.buoc_gia)
     gia_moi = min(gia_moi, s.gia_tran)
-    gia_moi = lam_tron_xuong(gia_moi, s.buoc_gia, s.gia_tran)
+    # Không làm tròn theo lưới tính từ giá trần: muasamcong nhận giá lẻ (vd trần 1.147.392.000, có người chào 1.143.000.000),
+    # chỉ cần thấp hơn giá cũ ít nhất 1 bước giá. Làm tròn sẽ hạ giá thừa tới gần 1 bước.
 
     if gia_moi < r.gia_san:
         # Thử giảm ít hơn: chỉ đúng 1 bước dưới giá thấp nhất
-        gia_1_buoc = lam_tron_xuong(moc - s.buoc_gia, s.buoc_gia, s.gia_tran)
+        gia_1_buoc = moc - s.buoc_gia
+        if s.gia_cua_toi is not None:
+            gia_1_buoc = min(gia_1_buoc, s.gia_cua_toi - s.buoc_gia)
         if gia_1_buoc >= r.gia_san and (s.gia_cua_toi is None or gia_1_buoc < s.gia_cua_toi):
             gia_moi = gia_1_buoc
         else:
