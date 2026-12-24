@@ -180,13 +180,53 @@ class ManHinhMuaSamCong:
                         thu_hang=int(m.group(1)) if (m and gia_toi) else None,
                         con_lai_giay=con_lai)
 
+    _JS_TIM_O = r"""() => {
+      const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e);
+                         return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+      document.querySelectorAll('[data-toolbid-gia]').forEach(e => e.removeAttribute('data-toolbid-gia'));
+      const ins = [...document.querySelectorAll('input,textarea')].filter(vis);
+      let o = ins.find(i => /(chào giá|giá chào) tại đây/i.test(i.placeholder || ''));
+      let cach = 'placeholder';
+      if (!o) {   // dự phòng: ô nhập gần nút "Chào giá" nhất
+        const btn = [...document.querySelectorAll('button')].filter(b => vis(b) && (b.innerText || '').trim() === 'Chào giá');
+        let best = null, kc = 1e9;
+        for (const b of btn) { const rb = b.getBoundingClientRect();
+          for (const i of ins) { if (i.type && !/text|number|tel|search/.test(i.type)) continue;
+            const ri = i.getBoundingClientRect(), d = Math.hypot(rb.left - ri.right, (rb.top + rb.bottom - ri.top - ri.bottom) / 2);
+            if (d < kc && d < 400) { kc = d; best = i; } } }
+        o = best; cach = 'gần nút Chào giá';
+      }
+      if (!o) return {co: false, so_o: ins.length};
+      o.setAttribute('data-toolbid-gia', '1');
+      return {co: true, cach, khoa: !!(o.disabled || o.readOnly), ph: o.placeholder || ''};
+    }"""
+
+    def _o_gia(self):
+        """Ô nhập giá ĐANG HIỆN (bỏ qua bản sao ẩn), tìm cả trong khung con. Trả về locator hoặc báo lỗi rõ bước nào hỏng."""
+        for fr in [self.page.main_frame] + [f for f in self.page.frames if f != self.page.main_frame]:
+            try:
+                r = fr.evaluate(self._JS_TIM_O)
+            except Exception:
+                continue
+            if r and r.get("co"):
+                if r.get("khoa"):
+                    raise RuntimeError("Ô nhập giá đang bị khóa (trang chưa cho chào giá)")
+                return fr.locator("[data-toolbid-gia]").first
+        raise RuntimeError("Không tìm thấy ô nhập giá đang hiện trên tab Chào giá (cửa sổ muasamcong bị thu nhỏ, đang ở tab khác, hay có hộp thoại che?)")
+
     def dien_gia(self, gia):
-        """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt)."""
-        # Thời hạn ngắn: không để một lần thử treo 30 giây mặc định của Playwright (lỡ giờ chốt).
-        o = self.page.get_by_placeholder(re.compile(r"(chào giá|giá chào) tại đây", re.I)).first
-        o.fill("", timeout=2000)
-        o.fill(str(gia), timeout=2000)
-        o.press("Enter", timeout=1000)
+        """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt).
+        Thời hạn ngắn: không để một lần thử treo 30 giây mặc định của Playwright (lỡ giờ chốt)."""
+        o = self._o_gia()
+        try:
+            o.fill("", timeout=2000)
+            o.fill(str(gia), timeout=2000)
+        except Exception as e:
+            raise RuntimeError("Không điền được ô giá: " + str(e).splitlines()[0][:120])
+        try:
+            o.press("Enter", timeout=1000)
+        except Exception as e:
+            raise RuntimeError("Không nhấn được Enter ở ô giá: " + str(e).splitlines()[0][:120])
         self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 150))
 
     def bam_chao(self, cho_ms=4000):
@@ -196,7 +236,10 @@ class ManHinhMuaSamCong:
         if cb and cb.get("ok") and not cb.get("che"):
             self.page.mouse.click(cb["x"], cb["y"])      # nút Chào giá cạnh ô nhập giá, không phải tab "Chào giá"
         else:
-            self.page.get_by_role("button", name="Chào giá", exact=True).last.click(timeout=2000)
+            try:
+                self.page.get_by_role("button", name="Chào giá", exact=True).last.click(timeout=2000)
+            except Exception as e:
+                raise RuntimeError("Không bấm được nút Chào giá" + (" (bị che)" if cb and cb.get("che") else "") + ": " + str(e).splitlines()[0][:100])
         while True:
             if self.da_chao_thanh_cong():
                 break
@@ -222,7 +265,7 @@ class ManHinhMuaSamCong:
       const nut = t => [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === t && vis(b) && !b.disabled);
       const da_xong = document.body.innerText.includes('chào giá thành công');
       if (dong && !da_xong) for (const b of nut('Đóng')) b.click();
-      const inp = [...document.querySelectorAll('input')].find(i => /(chào giá|giá chào) tại đây/i.test(i.placeholder || '') && vis(i));
+      const inp = [...document.querySelectorAll('[data-toolbid-gia],input')].find(i => (i.hasAttribute('data-toolbid-gia') || /(chào giá|giá chào) tại đây/i.test(i.placeholder || '')) && vis(i));
       // Có thể có nhiều chữ "Chào giá" (tab, tiêu đề): chọn nút gần ô nhập giá nhất.
       const ds = nut('Chào giá'), ri = inp ? inp.getBoundingClientRect() : null;
       const kc = b => { if (!ri) return 0; const r = b.getBoundingClientRect(); return Math.hypot(r.left - ri.right, (r.top + r.bottom - ri.top - ri.bottom) / 2); };
