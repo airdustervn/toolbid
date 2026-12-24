@@ -8,6 +8,7 @@ Chạy:  python bot.py config.json
 import csv
 import json
 import re
+import unicodedata
 import sys
 import time
 import urllib.parse
@@ -327,29 +328,33 @@ class ManHinhMuaSamCong:
 
     # Hộp thoại / lớp phủ đang mở trên trang: đọc nội dung và nhãn nút (không bấm gì).
     _JS_HOP = r"""() => {
+      const N = t => (t || '').normalize('NFC').replace(/[\u00a0\u200b\u2007\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
       const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e);
                          return r.width > 2 && r.height > 2 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity !== 0; };
-      const sel = '[role=dialog],[role=alertdialog],[aria-modal=true],.modal,.modal-dialog,.modal-content,.ant-modal,.swal2-popup,' +
-                  '.mat-dialog-container,.mat-mdc-dialog-container,.p-dialog,.el-dialog,.el-message-box,.v-dialog,.bootbox,' +
-                  '[class*="modal"],[class*="Modal"],[class*="dialog"],[class*="Dialog"],[class*="popup"],[class*="confirm"]';
-      let ds = [...document.querySelectorAll(sel)].filter(e => vis(e) && e.querySelector('button,[role=button],a.btn') && (e.innerText || '').trim());
-      if (!ds.length) {   // dự phòng: hộp không có class quen thuộc → tìm từ nút Có / Đồng ý / Xác nhận lên khối cha có ≥ 2 nút
-        for (const b of document.querySelectorAll('button,[role=button]')) {
-          if (!vis(b) || !['Có', 'Đồng ý', 'Xác nhận', 'OK'].includes((b.innerText || '').trim())) continue;
-          for (let x = b.parentElement; x && x !== document.body; x = x.parentElement)
-            if (x.querySelectorAll('button,[role=button]').length >= 2 && (x.innerText || '').trim().length > 20) { ds.push(x); break; }
-        }
+      // Nút nhận theo CHỮ, không theo thẻ: phần tử trong cùng có đúng chữ "Có", "Không", "Đồng ý"... (button, a, div, span đều được)
+      const NHAN = new Set(['có', 'không', 'đồng ý', 'xác nhận', 'ok', 'hủy', 'huỷ', 'đóng', 'close', 'cancel', 'tiếp tục', 'chào giá', 'đồng ý chào giá', 'xác nhận chào giá', 'thoát', '×']);
+      const laNut = e => { const t = N(e.textContent).toLowerCase(); if (!NHAN.has(t)) return false;
+                           for (const c of e.children) if (N(c.textContent).toLowerCase() === t) return false; return vis(e); };
+      const nutTrong = root => { const out = []; for (const e of root.querySelectorAll('*')) if (e.childElementCount < 4 && laNut(e)) out.push(e); return out; };
+      const chuRieng = h => { let t = N(h.innerText); for (const x of nutTrong(h)) { const l = N(x.textContent); t = t.split(l).join(' '); } return N(t); };
+      const noi = e => { for (let x = e; x && x !== document.body; x = x.parentElement) { const st = getComputedStyle(x);
+                           if (st.position === 'fixed' || /dialog/.test(x.getAttribute('role') || '') || x.getAttribute('aria-modal') === 'true') return true; } return false; };
+      const ung = new Set();
+      for (const b of nutTrong(document.body)) {
+        if (!noi(b)) continue;                              // chỉ khối nổi: không nhầm khung Chào giá của trang
+        for (let x = b.parentElement, i = 0; x && x !== document.body && i < 10; x = x.parentElement, i++)
+          if (chuRieng(x).length > 15) { ung.add(x); break; }
       }
+      const ds = [...ung].filter(h => vis(h) && !h.querySelector('input[placeholder]'))
+                 .filter(h => /xác nhận|chắc chắn|thành công|thông báo|lỗi|không hợp lệ|phải|giá/i.test(chuRieng(h)));
       if (!ds.length) return null;
       const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
-      const h = ds.sort((x, y) => area(x) - area(y))[0];        // hộp trong cùng
-      const bs = [...h.querySelectorAll('button,[role=button],a.btn')].filter(vis);
+      const h = ds.sort((x, y) => area(x) - area(y))[0];
       const nut = [], toa = {};
-      for (const x of bs) { const t = (x.innerText || x.getAttribute('aria-label') || '').trim(); if (!t) continue;
+      for (const x of nutTrong(h)) { const t = N(x.textContent); if (toa[t]) continue;
         nut.push(t); const r = x.getBoundingClientRect(); toa[t] = [r.left + r.width / 2, r.top + r.height / 2]; }
-      let text = h.innerText || '';
-      nut.forEach(t => { text = text.split(t).join(' '); });
-      return {text: text.replace(/\s+/g, ' ').trim().slice(0, 300), nut, toa};
+      const html = h.outerHTML.replace(/\s+/g, ' ').replace(/<(svg|path)[^>]*>.*?<\/\1>/g, '').slice(0, 600);
+      return {text: chuRieng(h).slice(0, 300), nut, toa, html};
     }"""
     ma_goi = ""               # mã TBMT của phiên bot đang chạy; tab chuyển sang gói khác thì không bấm
     tu_bam_co = True          # Cài đặt "Tự bấm Có khi muasamcong hỏi xác nhận chào giá" (Tool Bid gán)
@@ -373,7 +378,14 @@ class ManHinhMuaSamCong:
         except Exception:
             return None
 
-    def _bam_nut_hop(self, nhan):
+    def _bam_nut_hop(self, nhan, h=None):
+        if h and h.get("toa", {}).get(nhan):
+            x, y = h["toa"][nhan]
+            self.page.mouse.click(x, y)
+            return
+        self._bam_nut_hop_cu(nhan)
+
+    def _bam_nut_hop_cu(self, nhan):
         self.page.evaluate(r"""(nhan) => {
           const vis = e => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
           const b = [...document.querySelectorAll('button,[role=button],a.btn')].filter(vis).reverse()
@@ -397,11 +409,13 @@ class ManHinhMuaSamCong:
         h = self.hop_thoai()
         if not h:
             return None
-        text, nut = h["text"], h["nut"]
+        text, nut = unicodedata.normalize("NFC", h["text"]), [unicodedata.normalize("NFC", n) for n in h["nut"]]
+        h["toa"] = {unicodedata.normalize("NFC", k): v for k, v in h.get("toa", {}).items()}
         mo_ta = f"{text} | nút: {', '.join(nut)}"
         if "thành công" in text.lower():
             return ("ok", mo_ta)
-        dong_y = [n for n in nut if n in self._NUT_DONG_Y]
+        dy = {x.lower() for x in self._NUT_DONG_Y}
+        dong_y = [n for n in nut if n.lower() in dy]
         cam = re.search(r"nộp|ký số|xóa|xoá|rút|thu hồi|đăng xuất|hủy phiên|huỷ phiên|hủy chào|huỷ chào", text, re.I)
         hoi_chao = re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I)
         if hoi_chao and dong_y and not cam:
@@ -409,16 +423,16 @@ class ManHinhMuaSamCong:
                 raise HopThoaiLa("Đang chờ bạn tự bấm Có (đã tắt tự bấm Có): " + mo_ta)
             if gia in self._so_trong(text):
                 self.kiem_tra_goi()
-                self._bam_nut_hop(dong_y[0])          # vd nút "Có" (so khớp chính xác, không dính "Không")
+                self._bam_nut_hop(dong_y[0], h)       # vd nút "Có" (so khớp chính xác, không dính "Không")
                 return ("da_xac_nhan", mo_ta)
-            khong = next((n for n in nut if n in ("Không", "Hủy", "Huỷ", "Cancel")), None)
+            khong = next((n for n in nut if n.lower() in ("không", "hủy", "huỷ", "cancel")), None)
             if khong:
-                self._bam_nut_hop(khong)               # giá trong hộp khác giá định chào: bấm Không
+                self._bam_nut_hop(khong, h)            # giá trong hộp khác giá định chào: bấm Không
             raise HopThoaiLa(f"Giá trong hộp xác nhận khác giá định chào {gia:,} đ – đã bấm {khong or 'không gì'}: {mo_ta}".replace(",", "."))
         if not dong_y and any(n in self._NUT_DONG for n in nut):
-            self._bam_nut_hop(next(n for n in nut if n in self._NUT_DONG))
+            self._bam_nut_hop(next(n for n in nut if n in self._NUT_DONG), h)
             return ("da_dong", mo_ta)
-        return ("la", mo_ta)
+        return ("la", mo_ta + " | html: " + h.get("html", "")[:400])
 
     def mo_hop_xac_nhan(self, gia, cb, cho=0.6):
         """Chốt giây cuối: bấm Chào giá SỚM để mở hộp "Bạn có xác nhận chào giá ...?" và chờ sẵn; tới giờ chỉ bấm "Có".
@@ -435,15 +449,18 @@ class ManHinhMuaSamCong:
                 return ("da_chao", "")
             h = self.hop_thoai()
             if h:
-                text = h["text"]
+                text = unicodedata.normalize("NFC", h["text"])
+                h["nut"] = [unicodedata.normalize("NFC", n) for n in h["nut"]]
+                h["toa"] = {unicodedata.normalize("NFC", k): v for k, v in h.get("toa", {}).items()}
                 if re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I):
-                    co = next((n for n in h["nut"] if n in self._NUT_DONG_Y), None)
+                    dy = {x.lower() for x in self._NUT_DONG_Y}
+                    co = next((n for n in h["nut"] if n.lower() in dy), None)
                     if co and gia in self._so_trong(text):
                         self.kiem_tra_goi()
                         return ("san", h["toa"][co], text)
-                    khong = next((n for n in h["nut"] if n in ("Không", "Hủy", "Huỷ", "Cancel")), None)
+                    khong = next((n for n in h["nut"] if n.lower() in ("không", "hủy", "huỷ", "cancel")), None)
                     if khong:
-                        self._bam_nut_hop(khong)
+                        self._bam_nut_hop(khong, h)
                     raise HopThoaiLa(f"Hộp xác nhận ghi giá khác {gia:,} đ – đã bấm {khong or 'không gì'}: {text}".replace(",", "."))
             time.sleep(0.01)
         return None
