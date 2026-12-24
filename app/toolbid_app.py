@@ -837,6 +837,12 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        # Không cho cửa sổ giao diện giữ bản cũ của index.html sau khi cài bản mới.
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
@@ -966,12 +972,32 @@ def mo_giao_dien(url):
 
 
 def dang_chay_san(port):
-    """Nếu Tool Bid đã mở rồi thì chỉ hiện lại giao diện, không mở bản thứ hai."""
+    """Nếu Tool Bid đã mở rồi thì chỉ hiện lại giao diện, không mở bản thứ hai.
+
+    Bản đang chạy là bản CŨ (vừa cài đè bản mới): tắt bản cũ để chạy bản mới, trừ khi bot đang chạy phiên.
+    """
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=1.5) as r:
-            return json.loads(r.read()).get("version") is not None
+            s = json.loads(r.read())
     except Exception:
         return False
+    if s.get("version") is None:
+        return False
+    if s.get("version") == VERSION or s.get("running"):
+        return True
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=3).read()
+    except Exception:
+        pass
+    for _ in range(40):                    # chờ bản cũ nhả cổng
+        time.sleep(0.25)
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=0.5)
+        except Exception:
+            return False
+    return True
 
 
 def main():
