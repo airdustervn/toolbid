@@ -81,6 +81,11 @@ SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "t
                                      "telegram": {"bot_token": "", "chat_id": ""}})
 SETTINGS.setdefault("tu_dong_y_giam_gia", True)      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
 SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
+if not SETTINGS.get("pt_tuy_chon_141"):
+    # Bản 1.2/1.3 lưu sẵn "bắt buộc" = True vào cai_dat.json: chuyển về tùy chọn một lần, người dùng tự bật lại nếu muốn.
+    SETTINGS["bat_buoc_phan_tich"] = False
+    SETTINGS["pt_tuy_chon_141"] = True
+    ghi_json("cai_dat.json", SETTINGS)
 (DATA / "phan_tich").mkdir(exist_ok=True)
 HISTORY = doc_json("lich_su.json", [])
 
