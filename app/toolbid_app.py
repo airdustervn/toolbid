@@ -39,7 +39,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -749,6 +749,9 @@ class BrowserWorker(threading.Thread):
                 if mh.da_chao_thanh_cong():
                     ket_qua = "ok"
                     break
+                hop = mh.xac_nhan_neu_co()          # hộp "Bạn có chắc chắn chào giá?": bấm Đồng ý ngay
+                if hop:
+                    ghi_log("Xác nhận chào giá", "Tool Bid đã bấm Đồng ý: " + hop)
             except Exception:
                 pass
             if now > end + 3:

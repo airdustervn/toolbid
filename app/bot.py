@@ -182,21 +182,29 @@ class ManHinhMuaSamCong:
 
     def dien_gia(self, gia):
         """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt)."""
+        # Thời hạn ngắn: không để một lần thử treo 30 giây mặc định của Playwright (lỡ giờ chốt).
         o = self.page.get_by_placeholder(re.compile(r"(chào giá|giá chào) tại đây", re.I)).first
-        o.fill("")
-        o.fill(str(gia))
-        o.press("Enter")
+        o.fill("", timeout=2000)
+        o.fill(str(gia), timeout=2000)
+        o.press("Enter", timeout=1000)
         self.page.wait_for_timeout(self.cfg.get("cho_sau_enter_ms", 150))
 
     def bam_chao(self, cho_ms=4000):
         """Bấm 'Chào giá' với giá đã điền, chờ thông báo thành công, bấm 'Đóng'. Trả về số giây từ lúc bấm tới lúc thành công."""
         t0 = time.monotonic()
-        self.page.get_by_role("button", name="Chào giá", exact=True).first.click()
-        thong_bao = self.page.get_by_text("chào giá thành công")
-        try:
-            thong_bao.first.wait_for(timeout=cho_ms)
-        except Exception:
-            raise RuntimeError("Không thấy thông báo 'chào giá thành công' – hệ thống có thể đã từ chối giá")
+        cb = self.chuan_bi_bam(False)
+        if cb and cb.get("ok") and not cb.get("che"):
+            self.page.mouse.click(cb["x"], cb["y"])      # nút Chào giá cạnh ô nhập giá, không phải tab "Chào giá"
+        else:
+            self.page.get_by_role("button", name="Chào giá", exact=True).last.click(timeout=2000)
+        while True:
+            if self.da_chao_thanh_cong():
+                break
+            self.xac_nhan_neu_co()                    # hộp hỏi xác nhận chào giá (nếu có): bấm Đồng ý
+            if time.monotonic() - t0 > cho_ms / 1000:
+                loi = self.thong_bao_hien_tai()
+                raise RuntimeError("Không thấy thông báo 'chào giá thành công'" + (f": {loi}" if loi else " – hệ thống có thể đã từ chối giá"))
+            time.sleep(0.03)
         tre = time.monotonic() - t0
         try:
             self.page.get_by_role("button", name="Đóng", exact=True).first.click(timeout=3000)
@@ -214,8 +222,11 @@ class ManHinhMuaSamCong:
       const nut = t => [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === t && vis(b) && !b.disabled);
       const da_xong = document.body.innerText.includes('chào giá thành công');
       if (dong && !da_xong) for (const b of nut('Đóng')) b.click();
-      const btn = nut('Chào giá')[0];
       const inp = [...document.querySelectorAll('input')].find(i => /(chào giá|giá chào) tại đây/i.test(i.placeholder || '') && vis(i));
+      // Có thể có nhiều chữ "Chào giá" (tab, tiêu đề): chọn nút gần ô nhập giá nhất.
+      const ds = nut('Chào giá'), ri = inp ? inp.getBoundingClientRect() : null;
+      const kc = b => { if (!ri) return 0; const r = b.getBoundingClientRect(); return Math.hypot(r.left - ri.right, (r.top + r.bottom - ri.top - ri.bottom) / 2); };
+      const btn = ds.sort((a, b) => kc(a) - kc(b))[0];
       const gia_o = inp ? inp.value.replace(/,\\d+$/, '').replace(/\\D/g, '') : '';
       if (!btn) return {ok: false, gia_o, da_xong, ly_do: 'không thấy nút Chào giá'};
       let r = btn.getBoundingClientRect();
@@ -235,6 +246,42 @@ class ManHinhMuaSamCong:
             self.page.mouse.click(cb["x"], cb["y"])
         else:
             self.page.get_by_role("button", name="Chào giá", exact=True).first.click(timeout=1000)
+
+    _JS_XAC_NHAN = r"""() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      for (const b of document.querySelectorAll('button')) {
+        const t = (b.innerText || '').trim();
+        if (!['Đồng ý', 'Xác nhận', 'Có', 'OK'].includes(t) || !vis(b) || b.disabled) continue;
+        let h = null;
+        for (let x = b.parentElement; x && x !== document.body; x = x.parentElement) {
+          const c = (typeof x.className === 'string' ? x.className : '') + ' ' + (x.getAttribute('role') || '');
+          if (/modal|dialog|popup|swal|confirm/i.test(c)) { h = x; break; } }
+        if (!h) continue;
+        let text = h.innerText || '';
+        h.querySelectorAll('button').forEach(x => { const bt = (x.innerText || '').trim(); if (bt) text = text.split(bt).join(' '); });
+        text = text.replace(/\s+/g, ' ').trim();
+        if (!/giá/i.test(text) || /nộp|ký số|xóa|xoá|rút|thu hồi|đăng xuất|hủy phiên|huỷ phiên/i.test(text)) continue;
+        b.click();
+        return text.slice(0, 160);
+      }
+      return null;
+    }"""
+
+    def xac_nhan_neu_co(self):
+        """muasamcong hỏi xác nhận chào giá ("Bạn có chắc chắn ...?" + Đồng ý): bấm Đồng ý. Trả về nội dung hộp hoặc None."""
+        try:
+            return self.page.evaluate(self._JS_XAC_NHAN)
+        except Exception:
+            return None
+
+    def thong_bao_hien_tai(self):
+        """Chữ trong hộp thông báo đang mở (vd lý do hệ thống từ chối giá) để ghi nhật ký."""
+        try:
+            return self.page.evaluate(r"""() => { const m = [...document.querySelectorAll('[role=dialog],.modal,.ant-modal,.swal2-popup,[class*=modal],[class*=dialog]')]
+              .find(e => e.getBoundingClientRect().height > 0 && (e.innerText || '').trim());
+              return m ? m.innerText.replace(/\s+/g, ' ').trim().slice(0, 160) : ''; }""")
+        except Exception:
+            return ""
 
     def da_chao_thanh_cong(self):
         return bool(self.page.evaluate("() => document.body.innerText.includes('chào giá thành công')"))
