@@ -39,7 +39,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -159,6 +159,7 @@ class BrowserWorker(threading.Thread):
         self.csv = None
         self.bao_san = False
         self.lan_vuot_truoc = None
+        self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
     def _profile(self):
@@ -180,10 +181,15 @@ class BrowserWorker(threading.Thread):
                     try:
                         goc = pg.evaluate("location.origin")
                         ss[goc] = pg.evaluate("Object.fromEntries(Object.entries(sessionStorage))")
+                        self.ls_da_doc[goc] = pg.evaluate(
+                            "Object.entries(localStorage).map(([name, value]) => ({name, value}))")
                     except Exception:
                         pass
-            st = self.ctx.storage_state()
-            st["session_storage"] = ss
+            # Không dùng ctx.storage_state(): với các trang đã rời đi (vd trang đăng nhập), Playwright mở một tab tạm
+            # để đọc localStorage rồi đóng lại, mỗi 5 giây một lần → màn hình Chrome chớp liên tục.
+            st = {"cookies": self.ctx.cookies(),
+                  "origins": [{"origin": g, "localStorage": v} for g, v in self.ls_da_doc.items() if v],
+                  "session_storage": ss}
             f = self._file_phien()
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
