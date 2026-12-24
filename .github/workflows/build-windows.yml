@@ -25,7 +25,7 @@ jobs:
       - name: Tạo bộ cài
         shell: pwsh
         env:
-          TOOLBID_VERSION: "1.4.4"
+          TOOLBID_VERSION: "1.5.0"
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
@@ -34,6 +34,10 @@ jobs:
       - name: Thử cài đè khi Tool Bid đang chạy
         shell: pwsh
         run: ./build/thu_cai_de.ps1
+      - name: Thử nhiều gói, nhiều tài khoản cùng lúc (trang giả lập)
+        env:
+          PYTHONUTF8: "1"
+        run: python build/thu_nhieu_goi.py dist/ToolBid/ToolBid.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ToolBid_Setup

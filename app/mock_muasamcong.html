@@ -33,7 +33,7 @@
 <div class="wrap">
   <div class="warn">TRANG GIẢ LẬP ĐỂ THỬ TOOL BID – KHÔNG PHẢI HỆ THỐNG MẠNG ĐẤU THẦU QUỐC GIA</div>
   <div class="tabs"><span>Đơn dự thầu</span><span>Xác định trọng số đơn giá dự thầu</span><b>Chào giá</b></div>
-  <div class="head"><div>IB0000000000 - Chào giá trực tuyến rút gọn - Hàng hóa không lô</div>
+  <div class="head"><div><span id="ma">IB0000000000</span> - Chào giá trực tuyến rút gọn - Hàng hóa không lô</div>
     <button type="button" id="btn-ls">Lịch sử chào giá</button></div>
   <div class="clock">Thời gian còn lại: <span id="d">00</span> Ngày : <span id="h">00</span> Giờ : <span id="m">00</span> Phút : <span id="s">00</span> Giây</div>
   <div class="row">
@@ -71,6 +71,7 @@ const DUR = +(q.get('dur') || 60), TRAN = +(q.get('tran') || 260000000), BUOC = 
 const now = () => Date.now() + SKEW, nowTrang = () => DH_MAY ? Date.now() : now();
 const end = q.get('dong') ? +q.get('dong') : now() + DUR * 1000, bids = [];
 const f = n => n.toLocaleString('vi-VN'), $ = id => document.getElementById(id);
+if (q.get('ma')) $('ma').textContent = q.get('ma');       // mã gói giả lập, để thử nhiều gói cùng lúc
 let daKiemTra = null;
 function rank() { const c = {}; for (const b of bids) c[b.ai] = b; return Object.values(c).sort((a, b) => a.gia - b.gia || a.t - b.t); }
 const giaCua = ai => (rank().find(b => b.ai === ai) || {}).gia ?? null;

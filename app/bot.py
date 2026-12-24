@@ -161,6 +161,7 @@ class ManHinhMuaSamCong:
 
     def chup(self):
         text = re.sub(r"[ \t ]+", " ", self.page.locator("body").inner_text(timeout=3000))
+        self.van_ban = text              # để biết màn hình vừa đọc là của gói nào
         gia_tran, buoc = self._gia(text, "gia_tran"), self._gia(text, "buoc_gia")
         if not gia_tran or not buoc:
             raise RuntimeError("Không thấy 'Giá trần' / 'Bước giá' – đang ở đúng tab 'Chào giá' chưa?")
