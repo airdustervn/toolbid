@@ -440,6 +440,15 @@ class BrowserWorker(threading.Thread):
             return m == ma
         return not ma or self.page_mh.page.url == self.url_phien
 
+    def _chac_dung_goi(self):
+        """Đọc lại ngay trước khi bấm Chào giá: tab có thể vừa bị chuyển sang gói khác trong lúc điền giá."""
+        try:
+            self.page_mh.chup()
+        except Exception:
+            pass                               # đọc trượt một lần không được làm lỡ giờ chốt; mã gói vẫn xét ở dưới
+        if not self._dung_goi():
+            raise RuntimeError(f"Tab vừa chuyển sang gói {self._ma_goi(self.page_mh) or 'khác'}: không bấm Chào giá")
+
     def _ghi_nhan_da_chao(self, ma, snap):
         """Tài khoản có giá chào ở gói này (kể cả người tự chào tay): ghi lại để tài khoản khác không vào cùng gói."""
         if not ma or snap.gia_cua_toi is None:
@@ -717,7 +726,9 @@ class BrowserWorker(threading.Thread):
         elif d.hanh_dong == "bid":
             cap_nhat(act=f"Đang chào {d.gia:,} đ…".replace(",", "."), why=d.ly_do)
             try:
-                tre = self.page_mh.chao_gia(d.gia)
+                self.page_mh.dien_gia(d.gia)
+                self._chac_dung_goi()
+                tre = self.page_mh.bam_chao()
                 if self.chot:
                     self.chot["da_dien"] = False
                 st.so_lan_da_bid += 1
@@ -854,6 +865,12 @@ class BrowserWorker(threading.Thread):
         except Exception as e:
             cb = None
             ghi_log("Lỗi chuẩn bị bấm", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
+        try:
+            self._chac_dung_goi()
+        except Exception as e:
+            ghi_log("Không chốt", str(e).splitlines()[0][:160], True)
+            canh_bao("KHÔNG CHỐT ĐƯỢC GIÁ: tab không còn ở đúng gói – kiểm tra ngay")
+            return
         # chờ chính xác: ngủ tới sát giờ rồi quay vòng vài ms cuối
         while True:
             r = fire - time.monotonic()

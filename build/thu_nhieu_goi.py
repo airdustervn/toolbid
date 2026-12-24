@@ -155,7 +155,7 @@ def chay(p):
     goi(k2, "start", luat(D, 230_000_000, kieu="phan_ung", chot_cuoi_giay=0))
     cho("bot D chào", lambda: st(k2)["n_bid"] >= 1, 10)
     tc.goto(trang(A, nhip=1))
-    cho("tạm ngưng", lambda: "tạm ngưng" in st(k2)["act"], 6)
+    cho("tạm ngưng", lambda: "tạm ngưng" in st(k2)["act"], 15)      # lần chào đang dở có thể mất vài giây mới bỏ cuộc
     time.sleep(3)
     dung("Đổi tab sang gói khác giữa phiên: bot ngưng, không chào vào gói mới",
          not any(x["ai"] == "Tôi" for x in tc.evaluate("__ketQua()")) and st(k2)["running"])
