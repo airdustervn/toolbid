@@ -28,12 +28,14 @@ A, B, C, D, E = "IB2600633120", "IB2600000002", "IB2600000100", "IB2600000101", 
 CHUA_KY = "IB2600000004"
 SAN = {A: 249_300_000, B: 238_700_000, C: 227_100_000}
 MO = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+NHAT_KY, BOM = [], []         # các yêu cầu trang mẫu nhận được; tab để bài thử xử lý sự kiện Playwright trong lúc chờ
 LAN_MO, DONG = [], {}          # các lượt tải màn hình chào giá; giờ đóng từng gói (ms)
 
 
 class Trang(mau.Trang):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        NHAT_KY.append((round(time.time() % 1000, 1), self.path[:70]))
         if "/bidonlinefe/" not in u.path:
             return super().do_GET()
         g = next(g for g in mau.GOI if g["id"] == u.path.split("/")[-1])
@@ -76,7 +78,11 @@ def cho(ten, ham, giay=30):
                 return v
         except (OSError, TypeError):
             pass
-        time.sleep(0.2)
+        BOM[0].wait_for_timeout(200) if BOM and os.environ.get("BOM") == "1" else time.sleep(0.2)
+    print("lúc", round(time.time() % 1000, 1), "yêu cầu cuối:", NHAT_KY[-12:], flush=True)
+    for f in DATA.rglob("cdp_port.txt"):
+        with MO.open(f"http://127.0.0.1:{f.read_text()}/json", timeout=10) as r:
+            print(f.parent.name, [(t["type"], t["url"][:90]) for t in json.loads(r.read())], flush=True)
     for k in (CONG, 8901, 8902):
         try:
             s = st(k)
@@ -121,6 +127,7 @@ def chay(p):
     goi(CONG, "goi/mo", {"ma": A})
     cho("mở A", lambda: ma_o(CONG) == A)
     c1 = cua_so()
+    BOM.append(c1.pages[0])
     ta = cac_tab(c1)[A]
     ta.evaluate("window.__dau = 1")
     r = goi(CONG, "phien/them", {"ten": "Công ty B", "ma": A})

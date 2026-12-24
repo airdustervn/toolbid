@@ -4,10 +4,24 @@
 name: Build Tool Bid
 on:
   workflow_dispatch:
+    inputs:
+      chan_doan: { description: "Chỉ chẩn đoán bài thử tự mở nhiều gói, không đóng gói", type: boolean, default: false }
   push:
     tags: ["v*"]
 jobs:
+  chan_doan:
+    if: ${{ inputs.chan_doan }}
+    runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { bom: ["0", "1"], lan: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install playwright==1.63.0 "cryptography>=42" "openpyxl>=3.1"
+      - run: python build/thu_mo_nhieu_goi.py
+        env: { PYTHONUTF8: "1", BOM: "${{ matrix.bom }}" }
   build:
+    if: ${{ !inputs.chan_doan }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
