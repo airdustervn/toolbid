@@ -21,6 +21,9 @@ jobs:
       - name: Thử tự tìm và mở gói trên trang mẫu
         env: { PYTHONIOENCODING: "utf-8" }
         run: python build/thu_mo_goi.py
+      - name: Thử giá sàn không lẫn giữa các gói (giao diện)
+        env: { PYTHONIOENCODING: "utf-8" }
+        run: python build/thu_gia_san.py
       - name: Đóng gói ToolBid.exe
         run: >
           pyinstaller --noconfirm --clean --windowed --name ToolBid
