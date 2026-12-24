@@ -192,6 +192,7 @@ class BrowserWorker(threading.Thread):
         self.lan_vuot_truoc = None
         self.goi_chon = ""          # mã TBMT người dùng chọn khi cửa sổ có nhiều tab Chào giá
         self.da_ghi_chao = None     # gói đã ghi nhận là tài khoản này có giá chào
+        self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
     def _profile(self):
@@ -213,10 +214,15 @@ class BrowserWorker(threading.Thread):
                     try:
                         goc = pg.evaluate("location.origin")
                         ss[goc] = pg.evaluate("Object.fromEntries(Object.entries(sessionStorage))")
+                        self.ls_da_doc[goc] = pg.evaluate(
+                            "Object.entries(localStorage).map(([name, value]) => ({name, value}))")
                     except Exception:
                         pass
-            st = self.ctx.storage_state()
-            st["session_storage"] = ss
+            # Không dùng ctx.storage_state(): với các trang đã rời đi (vd trang đăng nhập), Playwright mở một tab tạm
+            # để đọc localStorage rồi đóng lại, mỗi 5 giây một lần → màn hình Chrome chớp liên tục.
+            st = {"cookies": self.ctx.cookies(),
+                  "origins": [{"origin": g, "localStorage": v} for g, v in self.ls_da_doc.items() if v],
+                  "session_storage": ss}
             f = self._file_phien()
             tmp = f.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
@@ -344,6 +350,11 @@ class BrowserWorker(threading.Thread):
             NG.khoa_chrome.nha()
             cap_nhat(browser="dong", error="Không mở được Google Chrome: " + str(e).splitlines()[0])
             return
+        try:                                   # trang đã rời đi từ trước (vd trang đăng nhập): giữ lại, đừng ghi đè mất
+            for o in json.loads(self._file_phien().read_text(encoding="utf-8")).get("origins", []):
+                self.ls_da_doc.setdefault(o["origin"], o.get("localStorage", []))
+        except Exception:
+            pass
         if moi:
             self._nap_phien()
             pages = [p for p in self.ctx.pages if not p.url.startswith(("chrome://", "chrome-extension://", "devtools://"))]
