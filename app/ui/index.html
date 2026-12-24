@@ -128,15 +128,23 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
     <div><h1>Chuẩn bị phiên</h1><div class="mut">Làm các bước trong cửa sổ muasamcong của Tool Bid.</div></div>
     <div class="rule" id="steps"></div>
     <div class="card" id="giamBox">
-      <div class="k">Giảm giá, giá thấp nhất và bước giảm cho gói <span id="giamMa">này</span> · bạn tự nhập, lưu riêng theo mã gói</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
+      <div style="font-weight:800;font-size:16px">Giảm giá theo gói thầu</div>
+      <div class="small mut">Bạn tự nhập cho từng gói. Tool Bid tự chọn gói đang mở trên muasamcong, hoặc bạn chọn/thêm gói khác để nhập trước.</div>
+      <label class="f" style="margin-top:10px">Gói thầu<select id="giamChon" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
+      <div class="g2" style="margin-top:8px;gap:8px">
+        <label class="f" style="font-weight:400">Mã gói (số TBMT)<input class="t" id="giamMaIn" style="text-align:left" placeholder="vd IB2600012345"></label>
+        <label class="f" style="font-weight:400">Tên gói<input class="t" id="giamTen" style="text-align:left" placeholder="không bắt buộc"></label>
+      </div>
+      <div class="small" style="font-weight:700;margin-top:10px">Mức giảm giá</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px">
         <input class="t" id="giamGt" inputmode="decimal" placeholder="0" style="width:150px">
         <select id="giamKieu" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px"><option value="pt">% (tỷ lệ)</option><option value="tien">đồng</option></select>
         <button type="button" class="btn" id="giamLuu" style="min-height:44px">Lưu</button>
         <button type="button" class="btn" id="giamBo" style="min-height:44px">Không giảm</button>
+        <button type="button" class="btn" id="giamXoa" style="min-height:44px">Xóa gói</button>
       </div>
       <div class="g2" style="margin-top:10px;gap:8px">
-        <label class="f" style="font-weight:400">Giá thấp nhất cho gói này (đồng)<input class="t" id="giamSan" inputmode="numeric" placeholder="vd 251.000.000"></label>
+        <label class="f" style="font-weight:400">Giá thấp nhất (đồng)<input class="t" id="giamSan" inputmode="numeric" placeholder="vd 251.000.000"></label>
         <label class="f" style="font-weight:400">Bước giảm mỗi lần (đồng)<input class="t" id="giamBuoc" inputmode="numeric" placeholder="để trống = 1 bước của phiên"></label>
       </div>
       <div class="small mut" id="giamMsg" style="margin-top:6px"></div>
@@ -344,38 +352,66 @@ const maGoi = () => { const m = (S && ((S.detected && S.detected.ma) || (S.hsdt 
 const giamCua = ma => ui.giam[ma || ''] || null;
 const soThuc = s => { const x = parseFloat(String(s).trim().replace(',', '.')); return isFinite(x) ? x : NaN; };
 const giamTxt = g => !g || g.gt == null ? '' : g.gt === 0 ? 'không giảm giá' : g.kieu === 'tien' ? 'giảm ' + f(g.gt) + ' đ' : 'giảm ' + String(g.gt).replace('.', ',') + '%';
+const MOI = '__moi__';
+const tenDangMo = () => (S && ((S.detected && S.detected.tieu_de) || (S.hsdt && S.hsdt.ten_goi))) || '';
 function giamLuu(gt, kieu) {
-  const ma = maGoi(), san = num($('giamSan').value) || 0, buoc = num($('giamBuoc').value) || 0, d = S && S.detected;
+  const sel = ui.giamSel, dm = maGoi(), d = S && S.detected;
+  const ma = $('giamMaIn').value.trim().toUpperCase(), ten = $('giamTen').value.trim();
+  const san = num($('giamSan').value) || 0, buoc = num($('giamBuoc').value) || 0;
+  if (!ma) { $('giamMsg').innerHTML = '<span class="warn">Nhập mã gói (số TBMT) trước khi lưu.</span>'; return; }
   if (gt != null && (!(gt >= 0) || (kieu === 'pt' && gt >= 100))) { $('giamMsg').innerHTML = '<span class="warn">Số giảm giá không hợp lệ.</span>'; return; }
-  if (san && d && d.gia_tran && san > d.gia_tran) { $('giamMsg').innerHTML = '<span class="warn">Giá thấp nhất cao hơn giá trần ' + f(d.gia_tran) + ' đ.</span>'; return; }
-  ui.giam[ma] = {gt, kieu, san, buoc, luc: new Date().toISOString().slice(0, 16)}; saveUi();
-  if (san) $('floor').value = f(san);
-  giamBox.ma = null; renderPrep();
+  if (san && ma === dm && d && d.gia_tran && san > d.gia_tran) { $('giamMsg').innerHTML = '<span class="warn">Giá thấp nhất cao hơn giá trần ' + f(d.gia_tran) + ' đ.</span>'; return; }
+  if (sel && sel !== MOI && sel !== ma) delete ui.giam[sel];       // đổi mã gói
+  ui.giam[ma] = {gt, kieu, san, buoc, ten: ten || (ma === dm ? tenDangMo() : ''), luc: new Date().toISOString().slice(0, 16)};
+  ui.giamSel = ma; saveUi();
+  if (san && ma === dm) $('floor').value = f(san);
+  giamBox.sel = null; renderPrep();
 }
 $('giamLuu').onclick = () => { const k = $('giamKieu').value, raw = $('giamGt').value.trim();
   giamLuu(raw === '' ? null : k === 'tien' ? num(raw) : soThuc(raw), k); };
 $('giamBo').onclick = () => giamLuu(0, $('giamKieu').value);
+$('giamXoa').onclick = () => { const sel = ui.giamSel; if (!sel || sel === MOI || !ui.giam[sel]) return;
+  delete ui.giam[sel]; ui.giamSel = maGoi() || MOI; saveUi(); giamBox.sel = null; renderPrep(); };
+$('giamChon').onchange = () => { ui.giamSel = $('giamChon').value; saveUi(); renderPrep(); };
 $('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
-  const ma = maGoi(), g = giamCua(ma);
-  // Mã gói đọc được sau khi nhập: chuyển số đã nhập lúc chưa rõ gói sang gói này.
-  if (ma && !g && ui.giam['']) { ui.giam[ma] = ui.giam['']; delete ui.giam['']; saveUi(); return giamBox(); }
-  $('giamMa').textContent = ma || 'này';
-  if (giamBox.ma !== ma) { giamBox.ma = ma;
+  const dm = maGoi();
+  // Đã nhập lúc chưa rõ mã gói: gán vào gói vừa mở.
+  if (dm && !ui.giam[dm] && ui.giam['']) { ui.giam[dm] = ui.giam['']; delete ui.giam['']; saveUi(); }
+  if (dm && !(ui.giam[dm] || {}).ten && tenDangMo() && ui.giam[dm]) { ui.giam[dm].ten = tenDangMo(); saveUi(); }
+  // Mở gói khác trên muasamcong: tự chọn gói đó.
+  if (dm && giamBox.dm !== dm) ui.giamSel = dm;
+  giamBox.dm = dm;
+  if (!ui.giamSel || (ui.giamSel !== MOI && ui.giamSel !== dm && !ui.giam[ui.giamSel])) ui.giamSel = dm || Object.keys(ui.giam)[0] || MOI;
+  const sel = ui.giamSel;
+  const ds = Object.keys(ui.giam).filter(k => k !== dm).sort((x, y) => String(ui.giam[y].luc || '').localeCompare(String(ui.giam[x].luc || '')));
+  const nhan = (k, g) => `${k || '(chưa rõ mã)'}${g && g.ten ? ' – ' + g.ten : ''}${g ? (giamTxt(g) ? ' · ' + giamTxt(g) : '') : ' · chưa nhập'}`;
+  const opts = (dm ? [[dm, 'Đang mở: ' + nhan(dm, ui.giam[dm] || (tenDangMo() ? {ten: tenDangMo()} : null))]] : [])
+    .concat(ds.map(k => [k, nhan(k, ui.giam[k])])).concat([[MOI, '+ Thêm gói mới…']]);
+  const sig = JSON.stringify(opts) + sel;
+  if (giamBox.sig !== sig) { giamBox.sig = sig;
+    $('giamChon').innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join(''); }
+  const g = sel === MOI ? null : giamCua(sel);
+  if (giamBox.sel !== sel) { giamBox.sel = sel;
+    $('giamMaIn').value = sel === MOI ? '' : sel; $('giamTen').value = g ? g.ten || '' : (sel === dm ? tenDangMo() : '');
     $('giamGt').value = g && g.gt != null ? (g.kieu === 'tien' ? f(g.gt) : String(g.gt).replace('.', ',')) : ''; $('giamKieu').value = g ? g.kieu : 'pt';
     $('giamSan').value = g && g.san ? f(g.san) : ''; $('giamBuoc').value = g && g.buoc ? f(g.buoc) : '';
-    if (g && g.san) $('floor').value = f(g.san); }
-  const h = S && S.hsdt, d = S && S.detected;
+    if (sel === dm && g && g.san) $('floor').value = f(g.san); }
+  $('giamXoa').style.display = g ? '' : 'none';
+  const laDangMo = sel === dm && !!dm;
+  const h = S && S.hsdt && String(S.hsdt.ma || '').trim().toUpperCase() === sel ? S.hsdt : null, d = laDangMo ? S.detected : null;
   const phan = g ? [giamTxt(g) && `<b>${giamTxt(g)}</b>`, g.san && `giá thấp nhất <b>${f(g.san)} đ</b>`, g.buoc && `mỗi lần giảm <b>${f(g.buoc)} đ</b>`].filter(Boolean) : [];
-  let msg = phan.length ? `Đã lưu: ${phan.join(', ')}${ma ? '' : ' (chưa đọc được mã gói, Tool Bid gán vào gói khi mở đúng gói)'}.` : 'Chưa nhập. Nhập 0 hoặc bấm Không giảm nếu gói này không giảm giá.';
+  let msg = sel === MOI ? 'Nhập mã gói (số TBMT) và các mức bên dưới rồi bấm Lưu.'
+    : phan.length ? `Đã lưu cho gói ${esc(sel)}: ${phan.join(', ')}.` : `Gói ${esc(sel)} chưa nhập. Nhập 0 hoặc bấm Không giảm nếu gói này không giảm giá.`;
   if (g && g.gt == null) msg += ' Chưa nhập mức giảm giá.';
+  if (dm && !laDangMo && sel !== MOI) msg += ` <span class="mut">Gói đang mở trên muasamcong là ${esc(dm)}: bot dùng số của gói đó.</span>`;
   if (g && g.buoc && d && d.buoc_gia && g.buoc % d.buoc_gia) msg += ` <span class="warn">Bước giá của phiên là ${f(d.buoc_gia)} đ: mỗi lần bot giảm ${f(Math.ceil(g.buoc / d.buoc_gia) * d.buoc_gia)} đ cho khớp lưới giá.</span>`;
   if (g && g.gt != null && g.kieu === 'pt' && g.gt > 0) { const goc = (h && h.gia_du_thau) || (d && d.gia_tran);
     if (goc) msg += ` ${h && h.gia_du_thau ? 'Giá dự thầu' : 'Giá trần'} ${f(goc)} đ → sau giảm ${f(Math.round(goc * (1 - g.gt / 100)))} đ.`; }
   const lech = giamLech(h, g);
   if (lech) msg += `<div class="warn">${esc(lech)}</div>`;
   $('giamMsg').innerHTML = msg;
-  return g;
+  return dm ? giamCua(dm) : null;
 }
 function giamLech(h, g) {
   if (!h || !g || g.gt == null) return '';
