@@ -128,6 +128,28 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <div class="col">
     <div><h1>Chuẩn bị phiên</h1><div class="mut">Làm các bước trong cửa sổ muasamcong của Tool Bid.</div></div>
     <div class="rule" id="steps"></div>
+    <div class="card" id="moBox">
+      <div style="font-weight:800;font-size:16px">Tự mở gói theo mã TBMT</div>
+      <div class="small mut">Tool Bid tìm gói trên muasamcong rồi vào tab Chào giá. Bạn tự đăng nhập, tự làm Đơn dự thầu và ký số. Mở xong bot chưa chạy.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+        <input autocomplete="off" class="t" id="moMa" aria-label="Mã TBMT" style="text-align:left;flex:1 1 200px" placeholder="vd IB2600012345">
+        <button type="button" class="btn red" id="moB" style="min-height:44px">Tự mở gói</button>
+      </div>
+      <details id="timBox" style="margin-top:12px"><summary style="cursor:pointer;font-weight:700;min-height:28px">Tìm gói chào giá trực tuyến rút gọn</summary>
+        <div class="g2" style="margin-top:6px">
+          <label class="f" style="font-weight:400">Từ khóa<input autocomplete="off" class="t" id="timTk" style="text-align:left" placeholder="vd bộ trao đổi nhiệt"></label>
+          <label class="f" style="font-weight:400">Khu vực<input autocomplete="off" class="t" id="timKv" style="text-align:left" placeholder="vd Đồng Nai, Hà Nội"></label>
+          <label class="f" style="font-weight:400">Giá trị từ (đồng)<input autocomplete="off" class="t" id="timTu" inputmode="numeric"></label>
+          <label class="f" style="font-weight:400">Đến (đồng)<input autocomplete="off" class="t" id="timDen" inputmode="numeric"></label>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px">
+          <button type="button" class="btn" id="timB" style="min-height:44px">Tìm gói</button>
+          <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="timHan" checked style="width:20px;height:20px;accent-color:#e4002b"> Chỉ gói chưa đóng</label>
+        </div>
+      </details>
+      <div id="viecBox" role="status" style="display:none;margin-top:10px;padding:10px 12px;background:#fff;border-left:4px solid #111;font-size:14px"><span id="viecChu"></span> <button type="button" id="viecHuy" style="border:0;background:none;padding:6px;text-decoration:underline;cursor:pointer">Dừng</button></div>
+      <div id="timDs" style="max-height:420px;overflow:auto"></div>
+    </div>
     <div class="card" id="giamBox">
       <div style="font-weight:800;font-size:16px">Giảm giá theo gói thầu</div>
       <div class="small mut">Bạn tự nhập cho từng gói. Tool Bid tự chọn gói đang mở trên muasamcong, hoặc bạn chọn/thêm gói khác để nhập trước.</div>
@@ -428,7 +450,34 @@ function giamLech(h, g) {
   if (g.kieu === 'tien' && h.gia_du_thau && h.gia_sau_giam && Math.abs(h.gia_du_thau - h.gia_sau_giam - g.gt) > 1) return `Trên muasamcong đang giảm ${f(h.gia_du_thau - h.gia_sau_giam)} đ, khác số bạn nhập (${f(g.gt)} đ).`;
   return '';
 }
+// ---------- tự mở / tìm gói ----------
+const viecLoi = m => { $('viecBox').style.display = 'block'; $('viecBox').style.borderColor = '#e4002b'; $('viecChu').textContent = m; $('viecHuy').style.display = 'none'; viecTay = Date.now(); };
+let viecTay = 0, timCu = '';
+async function moGoi(ma) { $('moMa').value = ma; const r = await api('goi/mo', {ma}); if (r.ok === false) viecLoi(r.message); else viecTay = 0; }
+$('moB').onclick = () => moGoi($('moMa').value.trim());
+$('moMa').addEventListener('keydown', e => { if (e.key === 'Enter') $('moB').click(); });
+['timTu', 'timDen'].forEach(id => $(id).addEventListener('input', () => { const v = num($(id).value); $(id).value = v ? f(v) : ''; }));
+$('timB').onclick = async () => { const r = await api('goi/tim', {tu_khoa: $('timTk').value, khu_vuc: $('timKv').value, gia_tu: num($('timTu').value), gia_den: num($('timDen').value), con_han: $('timHan').checked});
+  if (r.ok === false) viecLoi(r.message); else viecTay = 0; };
+['timTk', 'timKv', 'timTu', 'timDen'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') $('timB').click(); }));
+$('viecHuy').onclick = () => api('goi/huy', {});
+$('timDs').onclick = e => { const b = e.target.closest('[data-ma]'); if (b) moGoi(b.dataset.ma); };
+function renderViec() {
+  const v = S && S.viec, dang = v && (v.trang_thai === 'dang' || (v.trang_thai === 'can_ban' && /Tool Bid (tự làm tiếp|chờ)/.test(v.chu)));
+  if (Date.now() - viecTay > 6000) {
+    $('viecBox').style.display = v ? 'block' : 'none';
+    if (v) { $('viecChu').textContent = v.chu; $('viecBox').style.borderColor = {dang: '#111', can_ban: '#f0a020', xong: '#11602e', loi: '#e4002b'}[v.trang_thai]; $('viecHuy').style.display = dang ? '' : 'none'; }
+  }
+  $('moB').disabled = $('timB').disabled = !!(v && v.trang_thai === 'dang');
+  const t = S && S.tim, khoa = JSON.stringify(t || 0) + $('moB').disabled;
+  if (khoa === timCu) return; timCu = khoa;
+  $('timDs').innerHTML = !t || !t.ds.length ? '' : t.ds.map(g => `<div style="display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #ddd">
+    <div style="flex:1"><b>${esc(g.ten || g.ma)}</b><div class="small">${esc(g.ma)} · <b>${g.gia ? f(g.gia) + ' đ' : 'chưa rõ giá trị'}</b> · ${g.dong ? 'đóng ' + esc(g.dong.slice(11, 16) + ' ' + g.dong.slice(0, 10).split('-').reverse().join('/')) : 'chưa rõ giờ đóng'}</div>
+    <div class="small mut">${esc([g.noi || 'chưa rõ khu vực', g.ben_moi].filter(Boolean).join(' · '))}</div></div>
+    <button type="button" class="btn" style="min-height:40px" data-ma="${esc(g.ma)}" ${$('moB').disabled ? 'disabled' : ''}>Mở gói</button></div>`).join('');
+}
 function renderPrep() {
+  renderViec();
   const d = S && S.detected, b = S ? S.browser : 'dong';
   const g0 = giamBox(), gg = g0 && g0.gt != null ? g0 : null;
   const st = [
