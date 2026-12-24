@@ -184,6 +184,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <label class="f" style="font-weight:400">Giờ đóng phiên (không bắt buộc)<input autocomplete="off" class="t" id="gioDong" placeholder="vd 10:00:00" title="Nhập nếu biết chính xác, bot sẽ canh theo giờ máy chủ muasamcong"><span class="warn" id="gioDongLoi" style="font-weight:400"></span></label>
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
+    <label style="display:flex;gap:10px;align-items:center;font-size:15px;font-weight:700"><input type="checkbox" id="tuBamCo" style="width:22px;height:22px;accent-color:#e4002b"> Tự bấm “Có” khi muasamcong hỏi “Bạn có xác nhận chào giá…?” <span class="small mut" style="font-weight:400">(chỉ bấm khi số tiền trong hộp đúng giá bot định chào; sai thì bấm “Không”)</span></label>
     <div class="small mut" id="startHint"></div>
     <div class="card" id="sanXacNhan" style="display:none;border-left:4px solid #e4002b"></div>
   </div>
@@ -379,6 +380,7 @@ $('giamBo').onclick = () => giamLuu(0, $('giamKieu').value);
 $('giamXoa').onclick = () => { const sel = ui.giamSel; if (!sel || sel === MOI || !ui.giam[sel]) return;
   delete ui.giam[sel]; ui.giamSel = maGoi() || MOI; saveUi(); giamBox.sel = null; renderPrep(); };
 $('giamChon').onchange = () => { ui.giamSel = $('giamChon').value; saveUi(); renderPrep(); };
+$('tuBamCo').onchange = () => api('settings', {tu_bam_co: $('tuBamCo').checked});
 $('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
   const dm = maGoi();
@@ -543,7 +545,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';

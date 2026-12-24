@@ -31,7 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from engine import Rules, Snapshot, State, quyet_dinh
-from bot import ManHinhMuaSamCong, gio_sang_epoch
+from bot import HopThoaiLa, ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
 import hsdt
 import xac_nhan_giam
@@ -39,7 +39,7 @@ from license import License
 import phan_tich_gia as PTG
 import base64
 
-VERSION = "1.4.7"
+VERSION = "1.4.8"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -79,7 +79,9 @@ def ghi_json(name, obj):
 
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
-SETTINGS.setdefault("tu_dong_y_giam_gia", True)      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
+SETTINGS.setdefault("tu_dong_y_giam_gia", True)
+SETTINGS.setdefault("tu_bam_co", True)              # tự bấm "Có" khi muasamcong hỏi xác nhận chào giá
+ManHinhMuaSamCong.tu_bam_co = bool(SETTINGS["tu_bam_co"])      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
 SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
 if not SETTINGS.get("pt_tuy_chon_141"):
     # Bản 1.2/1.3 lưu sẵn "bắt buộc" = True vào cai_dat.json: chuyển về tùy chọn một lần, người dùng tự bật lại nếu muốn.
@@ -461,6 +463,7 @@ class BrowserWorker(threading.Thread):
                          "dong_ho": dh, "da_dong_bo_lai": False, "nguon_bao": None}
             r.bat_dau_truoc_ket_thuc_giay, r.chot_cuoi_giay = 0, 0
         self.rules, self.st, self.page_mh = r, State(), mh
+        mh.ma_goi = info["ma"]          # trước mỗi lần bấm, kiểm tra tab vẫn là gói này
         self.bao_san, self.lan_vuot_truoc, self.de_xuat_cuoi, self.last_snap = False, None, None, snap
         ten = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + (info["ma"] or "phien")
         self.csv = (DATA / "nhat_ky" / f"{ten}.csv").open("w", encoding="utf-8-sig")
@@ -527,6 +530,7 @@ class BrowserWorker(threading.Thread):
                     canh_bao("MẤT MÀN HÌNH CHÀO GIÁ – vào xử lý tay ngay!")
                     ghi_log("Cảnh báo", "không đọc được màn hình 5 lần liên tiếp", True)
                 return 1.0
+            mh.ma_goi = getattr(self.page_mh, "ma_goi", "")
             self.page_mh = mh
             self.t_doc = (t_doc0, time.monotonic())
         st.loi = 0
@@ -587,11 +591,18 @@ class BrowserWorker(threading.Thread):
                     STATE["n_bid"] += 1
                 ghi_log(f"Chào {d.gia:,} đ".replace(",", "."), "thành công · " + d.ly_do)
                 canh_bao(f"Đã chào {d.gia:,} đ (lần {st.so_lan_da_bid})".replace(",", "."))
+            except HopThoaiLa as e:
+                st.lan_bid_cuoi = time.monotonic()
+                if getattr(self, "_hop_la", None) != str(e):      # ghi 1 lần cho mỗi hộp, không bấm lặp
+                    self._hop_la = str(e)
+                    ghi_log("Hộp thoại lạ – chưa bấm", f"[bản {VERSION}] {e}", True)
+                    canh_bao("muasamcong đang hiện hộp thoại Tool Bid không nhận ra – vào xem ngay")
+                return 1.0
             except Exception as e:
                 ghi_log("Lỗi chào giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:200], True)
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
-        return 0.3 if gan_het else 1.0
+        return 0.25 if gan_het else 0.4       # đọc màn hình dày hơn để phát hiện mất hạng nhanh (chỉ đọc chữ, nhẹ)
 
     # ---------------- Chốt giây cuối ----------------
     def _cap_nhat_tick(self, snap):
@@ -715,6 +726,21 @@ class BrowserWorker(threading.Thread):
         except Exception as e:
             cb = None
             ghi_log("Lỗi chuẩn bị bấm", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
+        # muasamcong hỏi "Bạn có xác nhận chào giá ...?" (Không / Có): mở sẵn hộp này trước giờ bắn,
+        # tới giờ chỉ bấm "Có" – chính cú bấm "Có" mới gửi giá lên máy chủ, nên giờ bắn tính theo cú bấm này.
+        san = None
+        if cb and fire - time.monotonic() > 0.35:
+            try:
+                san = mh.mo_hop_xac_nhan(c["gia"], cb, cho=max(0.2, min(0.6, fire - time.monotonic() - 0.1)))
+            except HopThoaiLa as e:
+                ghi_log("Hộp xác nhận lúc chốt – không bấm Có", f"[bản {VERSION}] {e}", True)
+                san = None
+            except Exception as e:
+                ghi_log("Lỗi mở hộp xác nhận", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
+            if san and san[0] == "da_chao":
+                ghi_log("Chốt sớm", "trang không hỏi xác nhận nên giá đã gửi ngay khi mở hộp (sớm hơn dự kiến dưới 1 giây)", True)
+            elif san and san[0] == "san":
+                ghi_log("Hộp xác nhận đã mở sẵn", san[2][:160])
         # chờ chính xác: ngủ tới sát giờ rồi quay vòng vài ms cuối
         while True:
             r = fire - time.monotonic()
@@ -738,7 +764,12 @@ class BrowserWorker(threading.Thread):
                             mh.dien_gia(c["gia"])
                             cb = mh.chuan_bi_bam(False)
                     t = time.monotonic()
-                    mh.bam_nhanh(cb)
+                    if lan == 0 and san and san[0] == "san":
+                        mh.bam_toa_do(san[1])          # bấm "Có" trên hộp đã mở sẵn
+                    elif lan == 0 and san and san[0] == "da_chao":
+                        pass
+                    else:
+                        mh.bam_nhanh(cb)
                     t_bam.append(t)
                 except Exception as e:
                     ghi_log("Lỗi bấm chốt", f"[bản {VERSION}] " + str(e).splitlines()[0][:160], True)
@@ -749,9 +780,19 @@ class BrowserWorker(threading.Thread):
                 if mh.da_chao_thanh_cong():
                     ket_qua = "ok"
                     break
-                hop = mh.xac_nhan_neu_co()          # hộp "Bạn có chắc chắn chào giá?": bấm Đồng ý ngay
+                hop = mh.xac_nhan_neu_co(c["gia"])   # hộp "Bạn có chắc chắn chào giá X?": đúng giá thì bấm đồng ý ngay
                 if hop:
-                    ghi_log("Xác nhận chào giá", "Tool Bid đã bấm Đồng ý: " + hop)
+                    if hop[0] == "ok":
+                        ket_qua = "ok"
+                        break
+                    if hop[0] == "da_xac_nhan":
+                        ghi_log("Xác nhận chào giá", "Tool Bid đã bấm đồng ý: " + hop[1])
+                        han_cho = time.monotonic() + max(0.3, 2 * mot_chieu + 0.2)   # chờ hệ thống trả lời, chưa bấm lại
+                    elif not c.get("hop_" + hop[0] + hop[1]):
+                        c["hop_" + hop[0] + hop[1]] = True
+                        ghi_log("Hộp thoại lúc chốt" + (" – chưa bấm" if hop[0] == "la" else ""), f"[bản {VERSION}] {hop[1]}", True)
+                        if hop[0] == "la":
+                            lan = 99                  # không bấm Chào giá thêm khi có hộp lạ
             except Exception:
                 pass
             if now > end + 3:
@@ -946,7 +987,9 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/mode":
             cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
         elif p == "/api/settings":
-            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia"):
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia", "tu_bam_co"):
+                if k == "tu_bam_co" and k in b:
+                    ManHinhMuaSamCong.tu_bam_co = bool(b[k])
                 if k in b:
                     SETTINGS[k] = b[k]
             if "telegram" in b:
