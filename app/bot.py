@@ -465,6 +465,22 @@ class ManHinhMuaSamCong:
             time.sleep(0.01)
         return None
 
+    def nut_co_dang_mo(self, gia):
+        """Hộp xác nhận ĐÚNG giá còn mở thì trả về toạ độ nút Có lúc này (hộp có thể vừa dịch chỗ), không thì None."""
+        h = self.hop_thoai()
+        text = unicodedata.normalize("NFC", h["text"]) if h else ""
+        if not re.search(r"xác nhận chào giá|chắc chắn[^?]{0,40}chào giá", text, re.I) or gia not in self._so_trong(text):
+            return None
+        dy = {x.lower() for x in self._NUT_DONG_Y}
+        return next((v for k, v in h.get("toa", {}).items() if unicodedata.normalize("NFC", k).lower() in dy), None)
+
+    def dong_hop_xac_nhan(self):
+        """Bấm Không trên hộp xác nhận đang mở (giá trong hộp đã cũ)."""
+        h = self.hop_thoai()
+        nhan = next((n for n in (h or {}).get("nut", []) if unicodedata.normalize("NFC", n).lower() in ("không", "hủy", "huỷ", "cancel")), None)
+        if nhan:
+            self._bam_nut_hop(nhan, h)
+
     def bam_toa_do(self, xy):
         self.page.mouse.click(xy[0], xy[1])
 

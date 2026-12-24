@@ -65,6 +65,7 @@ const q = new URLSearchParams(location.search);
 const DUR = +(q.get('dur') || 60), TRAN = +(q.get('tran') || 260000000), BUOC = +(q.get('buoc') || 500000),
       SAN_DT = +(q.get('san_doi_thu') || 250000000), NHIP = +(q.get('nhip') || 3), KL = 5,
       TRE = +(q.get('tre') || 0),            // độ trễ mạng giả lập (ms) giữa bấm và hệ thống ghi nhận
+      JIT = +(q.get('jit') || 0),            // trễ cộng thêm ngẫu nhiên 0..JIT ms (mạng chập chờn)
       BAN = +(q.get('ban_cuoi') || 0),       // đối thủ B bắn giá sàn của họ khi còn BAN giây
       SAN_B = +(q.get('san_b') || 0),
       SKEW = +(q.get('skew') || 0),          // giờ máy chủ − giờ trình duyệt (ms), để thử đồng bộ giờ
@@ -78,9 +79,13 @@ function rank() { const c = {}; for (const b of bids) c[b.ai] = b; return Object
 const giaCua = ai => (rank().find(b => b.ai === ai) || {}).gia ?? null;
 const hangCua = ai => { const i = rank().findIndex(b => b.ai === ai); return i < 0 ? null : i + 1; };
 const left = () => Math.max(0, (end - now()) / 1000), leftTrang = () => Math.max(0, (end - nowTrang()) / 1000);
+const nhan = [];                         // mọi lần máy chủ giả lập nhận giá của tôi, kể cả lần quá giờ
+window.__nhan = () => nhan;
 function chao(ai, gia) {
+  if (ai === 'Tôi') nhan.push({gia, con_lai: +((end - now()) / 1000).toFixed(3)});
   if (left() <= 0) return 'Đã hết thời gian chào giá';
   if (!(gia > 0) || gia > TRAN) return 'Giá chào không hợp lệ hoặc vượt giá trần';
+  if (ai === 'Tôi' && q.get('phai_thap') === '1' && rank()[0] && gia > rank()[0].gia - BUOC) return 'Giá chào phải thấp hơn giá thấp nhất hiện tại ít nhất 1 bước giá';
   const cu = giaCua(ai); if (cu !== null && gia > cu - BUOC) return 'Giá chào mới phải thấp hơn giá hiện tại ít nhất 1 bước giá';
   bids.push({ai, gia, t: now()}); return null;
 }
@@ -95,6 +100,13 @@ function ve() {
 }
 $('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
 $('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
+// Bot đối thủ: dt_bot=sat:0.4:250000000,phan:0:249000000 → loại "sat" chào khi còn 0,4 giây; "phan" hạ ngay khi bị vượt.
+for (const [i, b] of (q.get('dt_bot') || '').split(',').filter(Boolean).entries()) {
+  const [loai, luc, san] = b.split(':'), ten = 'Bot ' + (i + 1), buoc = +(q.get('dt_buoc') || BUOC);
+  const ha = () => { const r = rank(); if (left() <= 0 || (r[0] && r[0].ai === ten)) return; const g = (r[0] ? r[0].gia : TRAN) - buoc; if (g >= +san) { chao(ten, g); ve(); } };
+  if (loai === 'sat') setTimeout(ha, end - now() - luc * 1000); else setInterval(() => { if (left() < (+luc || 1e9)) ha(); }, 90);
+}
+let dongHop = q.get('dong_hop') === '1';     // giả lập hộp xác nhận tự đóng một lần sau khi mở
 let dangGui = false, matLanDau = q.get('mat_lan_dau') === '1';   // giả lập lần bấm đầu bị rớt mạng
 // Như trang thật: bấm "Chào giá" chỉ mở hộp "Bạn có xác nhận chào giá ...?" (Không / Có); bấm "Có" mới gửi giá.
 const XN = q.get('xac_nhan') !== '0';
@@ -103,7 +115,9 @@ $('btn-chao').onclick = () => {
   if ($('modal').style.display === 'block' || $('xn').style.display === 'block' || dangGui) return;
   if (XN) { const g = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''), low = rank()[0] ? rank()[0].gia : TRAN;
     $('xn-msg').textContent = `Bạn có xác nhận chào giá: ${f(g)} VND ? Giảm ${((low - g) / low * 100).toFixed(2).replace('.', ',')} % so với giá thấp nhất. Lưu ý: Nhà thầu phải tự chịu trách nhiệm đối với giá dự thầu do Nhà thầu chào.`;
-    $('xn').style.display = 'block'; return; }
+    $('xn').style.display = 'block';
+    if (dongHop) { dongHop = false; setTimeout(() => $('xn').style.display = 'none', 90); }
+    return; }
   gui();
 };
 $('btn-co').onclick = () => { $('xn').style.display = 'none'; gui(); };
@@ -118,7 +132,7 @@ function gui() {
     const loi = !kt ? 'Vui lòng nhấn Enter để kiểm tra đơn giá trước khi chào giá' : chao('Tôi', gia);
     $('msg').textContent = loi || `Chúc mừng bạn đã chào giá thành công! Giá của bạn hiện tại là ${f(gia)} VND. Thứ hạng hiện tại: ${String(hangCua('Tôi')).padStart(2, '0')}`;
     $('modal').style.display = 'block'; if (!loi) $('gia').value = ''; ve();
-  }, TRE);
+  }, TRE + Math.random() * JIT);
 };
 $('btn-dong').onclick = () => $('modal').style.display = 'none';
 $('btn-ls').onclick = () => { $('ls').innerHTML = '<tr><th>Lần</th><th>Thời gian chào giá</th><th>Giá dự thầu</th></tr>' +
@@ -130,7 +144,7 @@ chao('Đối thủ', +(q.get('dt') || TRAN - 2 * BUOC));
 setInterval(() => { if (left() <= 0 || hangCua('Đối thủ') === 1) return; const m = rank()[0].gia - BUOC; if (m >= SAN_DT) chao('Đối thủ', m); ve(); }, NHIP * 1000);
 if (BAN && SAN_B) setTimeout(() => { const g = TRAN - Math.floor((TRAN - SAN_B) / BUOC) * BUOC; chao('Đối thủ B', g); ve(); }, end - now() - BAN * 1000);
 window.__ketQua = () => rank().map(b => ({ai: b.ai, gia: b.gia, con_lai: +((end - b.t) / 1000).toFixed(2)}));
-setInterval(ve, 250); ve();
+setInterval(ve, +(q.get('nhip_ve') || 250)); ve();          // nhip_ve: trang vẽ lại đồng hồ mỗi bao nhiêu ms
 </script>
 </body>
 </html>

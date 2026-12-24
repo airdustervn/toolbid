@@ -55,6 +55,7 @@ def dung(ten, dk, them=""):
 
 dung.sai = 0
 st = lambda cong: goi(cong, "state")
+sat_san = lambda san: -(-san // 500_000) * 500_000      # trang giả lập: giá trần 260 triệu, bước 500 nghìn
 trang = lambda ma, **kw: MOCK + "?" + "&".join(f"{k}={v}" for k, v in dict(ma=ma, dur=900, **kw).items())
 luat = lambda ma, san, **kw: dict({"ma": ma, "gia_san": san, "kieu": "chot", "che_do": "tu_dong", "truoc_gio_dong_giay": 0.5}, **kw)
 
@@ -140,7 +141,7 @@ def chay(p):
     for t, m in ((ta, A), (tb, B), (tc, C)):
         kq = t.evaluate("__ketQua()")
         toi = next((x for x in kq if x["ai"] == "Tôi"), {})
-        dung(f"Gói {m}: chào đúng giá sàn của gói đó, đúng giờ", toi.get("gia") == san[m] and 0 < toi["con_lai"] < 1, kq)
+        dung(f"Gói {m}: chào sát giá sàn của gói đó, đúng bước, đúng giờ", toi.get("gia") == sat_san(san[m]) and 0 < toi["con_lai"] < 1, kq)
         print("       ", toi, flush=True)
     ls = goi(k1, "history")
     dung("Lịch sử chung có đủ 3 phiên kèm tài khoản", {(x["ma"], x["tai_khoan"]) for x in ls[:3]} ==

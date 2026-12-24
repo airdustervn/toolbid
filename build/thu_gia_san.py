@@ -104,6 +104,18 @@ def chay(p):
     if os.environ.get("THU_ANH"):
         moi.screenshot(path=os.environ["THU_ANH"], full_page=True)
     moi.close()
+    # số sẽ chào hiện trước: trần 260 triệu, bước 500 nghìn, giá sàn gói A 252 triệu
+    ui.click("#wins [data-v=chot]")
+    ui2.click("#wins [data-v=all]")
+    ui.wait_for_timeout(1300)
+    low = T.st(T.CONG)["detected"]["gia_thap_nhat"]
+    so = lambda g: int(g.inner_text("#seChao").replace(".", "").split(" ")[0])
+    T.dung("Hiện trước giá chốt: sát giá sàn, đúng bước", so(ui) == 252_000_000, ui.inner_text("#pv"))
+    ui.select_option("#mucChot", "buoc")
+    ui.fill("#soBuocChot", "3")
+    ui.wait_for_timeout(1300)
+    T.dung("Hiện trước giá chốt: thấp hơn đúng 3 bước", so(ui) in (low - 1_500_000, T.st(T.CONG)["detected"]["gia_thap_nhat"] - 1_500_000), ui.inner_text("#pv"))
+    T.dung("Hai gói, hai kiểu chạy khác nhau", ui.locator("#wins .on").get_attribute("data-v") == "chot" and ui2.locator("#wins .on").get_attribute("data-v") == "all")
     ui.click("#startB")
     ui2.click("#startB")
     T.cho("hai bot chạy", lambda: T.st(T.CONG)["running"] and T.st(k1)["running"], 15)

@@ -146,7 +146,7 @@ def chay(p):
     for ctx, m in ((c1, A), (c1, B), (c2, C)):
         kq = cac_tab(ctx)[m].evaluate("__ketQua()")
         toi = next((x for x in kq if x["ai"] == "Tôi"), {})
-        dung(f"Gói {m}: chào đúng giá sàn của gói đó, đúng giờ", toi.get("gia") == SAN[m] and 0 < toi["con_lai"] < 1, kq)
+        dung(f"Gói {m}: chào sát giá sàn của gói đó, đúng bước, đúng giờ", toi.get("gia") == -(-SAN[m] // 500_000) * 500_000 and 0 < toi["con_lai"] < 1, kq)
     r = goi(k2, "goi/mo", {"ma": B})
     dung("Gói tài khoản 1 đã chào: tài khoản 2 không mở được dù bot đã dừng", not r["ok"] and "đã do Tài khoản 1" in r["message"], r)
 

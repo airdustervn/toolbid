@@ -73,6 +73,7 @@ def main():
             ui.click("#moB")
             ui.wait_for_function("m => document.querySelector('#pkg').innerText.includes(m)", arg=T.B, timeout=30000)
             dung("Mở lại gói cũ: giá sàn đã lưu hiện sẵn", ui.input_value("#floor") == "238.700.000", ui.input_value("#floor"))
+            dung("Mở lại gói cũ: nhớ kiểu chạy đã chọn cho gói đó", ui.locator("#wins .on").get_attribute("data-v") == "all")
             c.close()
         finally:
             try:
@@ -138,6 +139,11 @@ def chay(p, ui, goc):
     def chao_cua_toi(ma):
         return [x["gia"] for x in T.cac_tab(ctx)[ma].evaluate("__ketQua()") if x["ai"] == "Tôi"]
 
+    if os.environ.get("BAN_CU"):
+        dung("Cài đè: giữ kiểu chạy đang chọn ở bản cũ", ui.locator("#wins .on").count() == 1)
+    else:
+        dung("Máy mới: chưa chọn kiểu chạy thì chưa bật được bot", ui.locator("#wins .on").count() == 0 and ui.locator("#startB").is_disabled())
+
     def bat_bot(san, kieu):
         ui.fill("#floor", san)
         ui.click(f"#wins [data-v={kieu}]")
@@ -152,13 +158,14 @@ def chay(p, ui, goc):
     # --- Chốt giây cuối, có hộp Có/Không ---
     bat_bot("249300000", "chot")
     cho("chốt xong", lambda: not st(CONG)["running"], 60)
-    dung("Chốt giây cuối: tự bấm Có, đúng một giá sàn", chao_cua_toi(T.A) == [249_300_000], chao_cua_toi(T.A))
+    dung("Chốt giây cuối: tự bấm Có, một lần, sát giá sàn và đúng bước", chao_cua_toi(T.A) == [249_500_000], chao_cua_toi(T.A))
 
     # --- Suốt phiên, rồi dừng khẩn cấp ---
     ui.evaluate("location.hash = '#prep'")
     ui.fill("#moMa", T.B)
     ui.click("#moB")
     pkg(T.B)
+    dung("Gói mới lấy theo kiểu chạy chọn gần nhất", ui.locator("#wins .on").get_attribute("data-v") == "chot")
     dung("Sang gói mới: ô giá sàn trống", ui.input_value("#floor") == "", ui.input_value("#floor"))
     bat_bot("238700000", "all")
     cho("đã chào", lambda: st(CONG)["n_bid"] >= 1 and chao_cua_toi(T.B), 15)
