@@ -122,7 +122,8 @@ def chay(p):
     tc.goto(trang(C))
 
     # --- ba gói đóng cùng lúc, mỗi gói một giá sàn; đối thủ bắn ở giây cuối ---
-    dong = int((time.time() + 34) * 1000)
+    dong = int(time.time() + 34)
+    dong = (dong - (dong % 60 == 59)) * 1000                          # tròn giây như phiên thật; Tool Bid coi giây 59 là tròn phút
     san = {A: 249_300_000, B: 238_700_000, C: 227_100_000}
     kw = dict(dong=dong, tre=60, ban_cuoi=1.2, san_b=250_000_000)
     ta.goto(trang(A, **kw)); tb.goto(trang(B, **kw)); tc.goto(trang(C, **kw))

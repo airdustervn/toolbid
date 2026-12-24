@@ -69,6 +69,18 @@ def cac_tab(ctx):
 cac_ma = lambda ctx: sorted(cac_tab(ctx))
 
 
+def nghi(giay):
+    """Chờ mà vẫn xử lý sự kiện Playwright. Bài thử cũng là một chương trình gắn vào Chrome của Tool Bid; nếu nó đứng im thì
+    trên Windows, tab mới do Tool Bid mở trong Chrome đó cũng đứng im theo (tải trang hết giờ)."""
+    BOM[0].wait_for_timeout(giay * 1000) if BOM else time.sleep(giay)
+
+
+def gio_dong(sau):
+    """Giờ đóng (ms) tròn giây như phiên thật; tránh giây 59 vì Tool Bid coi giờ sát phút là tròn phút."""
+    t = int(time.time() + sau)
+    return (t - (t % 60 == 59)) * 1000
+
+
 def cho(ten, ham, giay=30):
     han = time.time() + giay
     while time.time() < han:
@@ -78,7 +90,7 @@ def cho(ten, ham, giay=30):
                 return v
         except (OSError, TypeError):
             pass
-        BOM[0].wait_for_timeout(200) if BOM and os.environ.get("BOM") == "1" else time.sleep(0.2)
+        nghi(0.2)
     print("lúc", round(time.time() % 1000, 1), "yêu cầu cuối:", NHAT_KY[-12:], flush=True)
     for f in DATA.rglob("cdp_port.txt"):
         with MO.open(f"http://127.0.0.1:{f.read_text()}/json", timeout=10) as r:
@@ -119,7 +131,7 @@ def main():
 
 def chay(p):
     cua_so = lambda *d: p.chromium.connect_over_cdp("http://127.0.0.1:" + DATA.joinpath(*d, "cdp_port.txt").read_text()).contexts[0]
-    dong = int((time.time() + 48) * 1000)
+    dong = gio_dong(48)
     DONG.update({m: dong for m in SAN})
     luat = lambda ma: {"ma": ma, "gia_san": SAN[ma], "kieu": "chot", "che_do": "tu_dong", "truoc_gio_dong_giay": 0.5}
 
@@ -162,7 +174,7 @@ def chay(p):
         kq = list(ex.map(lambda k: goi(k, "goi/mo", {"ma": D}), (k1, k2)))
     ket = lambda k: (viec(k).get("ma") == D and viec(k)["trang_thai"] in ("xong", "loi") and viec(k)["trang_thai"]) or None
     cho("một bên mở xong", lambda: "xong" in (ket(k1), ket(k2)))
-    time.sleep(1)
+    nghi(1)
     dung("Hai tài khoản bấm cùng lúc: đúng một bên mở được", sorted([ket(k1) or "loi", ket(k2) or "loi"]) == ["loi", "xong"]
          and LAN_MO.count(D) == 1 and len([1 for c in (c1, c2) if D in cac_ma(c)]) == 1, (kq, viec(k1), viec(k2), LAN_MO))
 
@@ -176,7 +188,7 @@ def chay(p):
     dung("Đóng tab ở tài khoản 2 thì tài khoản 1 mở được", True)
     goi(k2, "goi/mo", {"ma": CHUA_KY})
     cho("tk2 chờ ký", lambda: viec(k2)["ma"] == CHUA_KY and viec(k2)["trang_thai"] == "can_ban", 60)
-    time.sleep(2)
+    nghi(2)
     dung("Tài khoản 2 đang chờ ký đơn: tài khoản 1 cũng không mở được gói đó", not goi(k1, "goi/mo", {"ma": CHUA_KY})["ok"])
     d1, d2 = (json.loads((DATA / Path(*x) / "goi_da_mo.json").read_text(encoding="utf-8")) for x in ((), ("tai_khoan", "tk2")))
     dung("Địa chỉ gói đã mở lưu riêng từng tài khoản", {A, B} <= set(d1) and C in d2 and C not in d1 and A not in d2, (list(d1), list(d2)))

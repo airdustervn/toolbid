@@ -60,6 +60,7 @@ def main():
                 bat(NGUON, TOOLBID_URL=goc)
             c, ui = cua_so_ui("ui-thu")
             chay(p, ui, goc)
+            T.BOM.clear()
             c.close()
             # --- đóng, mở lại với giao diện sạch: gói và giá sàn lấy từ tệp ---
             thoat()
@@ -125,12 +126,13 @@ def chay(p, ui, goc):
     dung("Cài đặt lần đầu xong thì vào Chuẩn bị phiên", True)
 
     # --- bước 6: nhập mã khi chưa mở cửa sổ, chưa đăng nhập ---
-    T.DONG[T.A] = int((time.time() + 55) * 1000)
+    T.DONG[T.A] = T.gio_dong(55)
     ui.fill("#moMa", T.A)
     ui.click("#moB")
     ui.wait_for_function("document.querySelector('#viecChu').innerText.includes('đăng nhập')", timeout=40000)
     dung("Chưa đăng nhập: Tool Bid tự mở muasamcong, tìm gói rồi nhờ đăng nhập", True)
     ctx = p.chromium.connect_over_cdp("http://127.0.0.1:" + (DATA / "cdp_port.txt").read_text()).contexts[0]
+    T.BOM[:] = [ui]
     ctx.pages[-1].goto(goc + "/login?ve=/")
     T.mau.TT["dang_nhap"] = True
     pkg(T.A)
@@ -178,7 +180,7 @@ def chay(p, ui, goc):
 
     # --- X phút cuối: im lặng tới đúng lúc ---
     ui.evaluate("location.hash = '#prep'")
-    T.DONG[T.C] = int((time.time() + 85) * 1000)
+    T.DONG[T.C] = T.gio_dong(85)
     ui.fill("#moMa", T.C)
     ui.click("#moB")
     pkg(T.C)
