@@ -279,11 +279,15 @@ class MoGoi:
             raise LoiMoGoi("Địa chỉ gói không thuộc muasamcong, Tool Bid không mở.")
         if self._co_bot(pg):
             raise LoiMoGoi("Tab này đang có bot chạy, Tool Bid không chuyển trang.")
-        try:
-            pg.goto(url, wait_until="commit", timeout=20000)
-        except Exception as e:
-            if "interrupted by another navigation" not in str(e):
-                raise LoiMoGoi("Không mở được muasamcong: " + str(e).splitlines()[0][:120])
+        for lan, han in enumerate((12000, 20000)):       # trang đứng im lần đầu thì tải lại một lần trước khi báo lỗi
+            try:
+                pg.goto(url, wait_until="commit", timeout=han)
+                return
+            except Exception as e:
+                if "interrupted by another navigation" in str(e):
+                    return
+                if lan or "Timeout" not in str(e):
+                    raise LoiMoGoi("Không mở được muasamcong: " + str(e).splitlines()[0][:120])
 
     def _dong_tab(self, pg):
         try:

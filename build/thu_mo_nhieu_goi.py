@@ -168,7 +168,7 @@ def chay(p):
     cho("tk1 mở E", lambda: ma_o(k1) == E)
     dung("Đóng tab ở tài khoản 2 thì tài khoản 1 mở được", True)
     goi(k2, "goi/mo", {"ma": CHUA_KY})
-    cho("tk2 chờ ký", lambda: viec(k2)["ma"] == CHUA_KY and viec(k2)["trang_thai"] == "can_ban")
+    cho("tk2 chờ ký", lambda: viec(k2)["ma"] == CHUA_KY and viec(k2)["trang_thai"] == "can_ban", 60)
     time.sleep(2)
     dung("Tài khoản 2 đang chờ ký đơn: tài khoản 1 cũng không mở được gói đó", not goi(k1, "goi/mo", {"ma": CHUA_KY})["ok"])
     d1, d2 = (json.loads((DATA / Path(*x) / "goi_da_mo.json").read_text(encoding="utf-8")) for x in ((), ("tai_khoan", "tk2")))
