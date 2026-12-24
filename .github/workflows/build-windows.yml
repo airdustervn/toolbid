@@ -44,6 +44,10 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python build/thu_nhieu_goi.py dist/ToolBid/ToolBid.exe
+      - name: Thử tự mở gói khi chạy nhiều gói, nhiều tài khoản (trang mẫu)
+        env:
+          PYTHONUTF8: "1"
+        run: python build/thu_mo_nhieu_goi.py dist/ToolBid/ToolBid.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ToolBid_Setup

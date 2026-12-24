@@ -10,6 +10,8 @@ Giới hạn cố ý:
 - Người dùng tự đăng nhập, tự giải captcha, tự làm Đơn dự thầu và ký số. Gặp các bước đó thì dừng lại và báo.
 - Không bao giờ bấm nút "Chào giá" cạnh ô nhập giá, "Tiếp theo", "Lưu", "Tạo mới" hay nút trong hộp thoại.
 - Luôn mở tab mới, không điều hướng tab người dùng đang dùng. Mở xong không tự bật bot.
+- Cửa sổ có thể chung với phiên khác cùng tài khoản: chỉ đi theo tab do chính tab này mở ra, và không bao giờ điều hướng
+  hay đóng tab của gói đang có bot chạy.
 """
 import json
 import re
@@ -235,10 +237,12 @@ def khop(g, loc, bay_gio=None):
 class MoGoi:
     """w: ctx() → BrowserContext đang mở; bao(trang_thai, chu) → báo tiến độ; ghi(dòng) → tệp chẩn đoán."""
 
-    def __init__(self, ctx, goc, bao, ghi, dua_len, dia_chi):
+    def __init__(self, ctx, goc, bao, ghi, dua_len, dia_chi, dang_chay=lambda: ()):
         self.ctx, self.goc, self.bao, self.ghi = ctx, goc.rstrip("/"), bao, ghi
         self.dua_len, self.dia_chi = dua_len, dia_chi          # dia_chi: {mã: {"phien": url, "tbmt": url}}
+        self.dang_chay = dang_chay                             # → mã các gói đang có bot chạy trong cửa sổ này
         self.tab_cua_minh = []
+        self.tab_con = []                                      # tab do các tab của mình mở ra, theo thứ tự
 
     # ---- tiện ích ----
     def _trang(self, pg, ma="IB0"):
@@ -255,22 +259,36 @@ class MoGoi:
     def _tab_moi(self):
         pg = self.ctx.new_page()
         self.tab_cua_minh.append(pg)
+        pg.on("popup", self._them_tab_con)
         return pg
+
+    def _them_tab_con(self, pg):
+        self.tab_con.append(pg)
+        pg.on("popup", self._them_tab_con)
+
+    def _tab_vua_mo(self, tu):
+        """Tab mới nhất do tab của mình mở ra kể từ mốc `tu`. Tab lạ (phiên khác, người dùng tự mở) không tính."""
+        return next((p for p in reversed(self.tab_con[tu:]) if not p.is_closed()), None)
+
+    def _co_bot(self, pg):
+        return any(self.man_hinh(pg, ma) for ma in self.dang_chay())
 
     def _di(self, pg, url):
         url = urllib.parse.urljoin(self.goc + "/", url)
         if not self._cung_trang(url):
             raise LoiMoGoi("Địa chỉ gói không thuộc muasamcong, Tool Bid không mở.")
+        if self._co_bot(pg):
+            raise LoiMoGoi("Tab này đang có bot chạy, Tool Bid không chuyển trang.")
         try:
             pg.goto(url, wait_until="commit", timeout=20000)
         except Exception as e:
             if "interrupted by another navigation" not in str(e):
                 raise LoiMoGoi("Không mở được muasamcong: " + str(e).splitlines()[0][:120])
 
-    @staticmethod
-    def _dong_tab(pg):
+    def _dong_tab(self, pg):
         try:
-            pg.close()
+            if not pg.is_closed() and not self._co_bot(pg):
+                pg.close()
         except Exception:
             pass
 
@@ -464,12 +482,10 @@ class MoGoi:
         if g["url"]:
             self._di(pg, g["url"])
         else:
-            truoc = set(self.ctx.pages)
+            truoc = len(self.tab_con)
             pg.locator(f'[data-toolbid-goi="{ma}"]').first.click(timeout=3000)
             yield 1.5
-            moi = [p for p in self.ctx.pages if p not in truoc]
-            if moi:                                     # trang mở kết quả ở tab mới: đi tiếp ở tab đó
-                self._tab_chi_tiet = moi[-1]
+            self._tab_chi_tiet = self._tab_vua_mo(truoc)    # trang mở kết quả ở tab mới: đi tiếp ở tab đó
         yield 0.5
 
     def _tu_thong_bao(self, pg, ma):
@@ -502,7 +518,7 @@ class MoGoi:
         if self._cung_trang(pg.url):
             self.dia_chi.setdefault(ma, {})["tbmt"] = pg.url
         self.bao("dang", f"Đang vào màn hình chào giá của {ma}…")
-        truoc = set(self.ctx.pages)
+        truoc = len(self.tab_con)
         self._hop_cu = (ManHinhMuaSamCong(pg, {}).hop_thoai() or {}).get("text")   # khối nổi có sẵn, không phải câu hỏi mới
         pg.evaluate(_JS_NUT_VAO, True)
         for lan in range(2):
@@ -527,8 +543,7 @@ class MoGoi:
         while time.monotonic() < han:
             yield 0.5
             if truoc is not None:                       # màn hình chào giá có thể mở ở tab mới
-                moi = [p for p in self.ctx.pages if p not in truoc and not p.is_closed()]
-                self._dich = pg = moi[-1] if moi else pg
+                self._dich = pg = self._tab_vua_mo(truoc) or pg
             if pg.is_closed():
                 raise LoiMoGoi("Tab muasamcong đã bị đóng.")
             yield from self._cho_captcha(pg)

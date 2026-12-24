@@ -229,6 +229,7 @@ def main(phan):
         # --- không đọc được dữ liệu tải về, kết quả mở bằng tab mới ---
         TT["cach"] = "chu"
         w.dia_chi.clear()
+        (app.HO_SO / "goi_da_mo.json").unlink(missing_ok=True)
         w.viec = dong_het(); time.sleep(2)
         moi(); goi("tim", tu_khoa="IB260000000")
         cho("xong", chua="gói khớp")

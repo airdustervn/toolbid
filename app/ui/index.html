@@ -96,6 +96,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
     <label class="f">Tài khoản<select id="oTk" style="min-height:44px;min-width:240px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
     <label class="f" id="oTenF">Tên tài khoản mới<input autocomplete="off" class="t" id="oTen" style="text-align:left" placeholder="vd Công ty B" maxlength="40"></label>
+    <label class="f">Mã TBMT (Tool Bid tự mở gói, có thể bỏ trống)<input autocomplete="off" class="t" id="oMa" style="text-align:left" placeholder="vd IB2600012345"></label>
     <button type="button" class="btn red" id="oThemOk">Thêm</button><button type="button" class="btn" id="oThemHuy">Đóng</button>
   </div>
   <div class="warn" id="oMsg" style="margin-top:8px"></div>
@@ -330,7 +331,7 @@ $('oBar').onclick = async e => {
 $('oTk').onchange = () => { $('oTenF').style.display = $('oTk').value ? 'none' : ''; };
 $('oThemHuy').onclick = () => $('oThem').style.display = 'none';
 $('oThemOk').onclick = async () => { $('oThemOk').disabled = true; $('oMsg').textContent = 'Đang mở…';
-  const r = await lenhO('them', {tk: $('oTk').value, ten: $('oTen').value}); $('oThemOk').disabled = false; if (r.ok) { $('oTen').value = ''; sangPhien(r.phien); } };
+  const r = await lenhO('them', {tk: $('oTk').value, ten: $('oTen').value, ma: $('oMa').value.trim()}); $('oThemOk').disabled = false; if (r.ok) { $('oTen').value = $('oMa').value = ''; if (r.mo_goi && !r.mo_goi.ok) return loiO(r.mo_goi.message); sangPhien(r.phien); } };
 async function tickO() { try { P = await api('cac_phien'); renderO(); } catch (e) {} setTimeout(tickO, 1000); }
 tickO();
 

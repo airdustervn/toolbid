@@ -74,13 +74,14 @@ class Khoa:
         self.f.close()
         self.f = None
 
-    def dang_bi_giu(self):
-        """Có tiến trình KHÁC đang giữ khóa này không."""
+    def dang_bi_giu(self, cho=0.0):
+        """Có tiến trình KHÁC đang giữ khóa này không. cho > 0: hỏi lại trong chừng đó giây, vì một phiên khác cũng đang
+        hỏi thì giữ khóa trong chớp mắt."""
         if self.f:
             return False
         if not self.path.exists():
             return False
-        if self.giu():
+        if self.giu(cho):
             self.nha()
             return False
         return True
@@ -105,6 +106,7 @@ class NhieuGoi:
         self.dir_khoa = self.goc / "khoa"
         self.khoa_goi = None              # khóa của gói mà bot phiên này đang chạy
         self.ma_giu = None
+        self.khoa_mo = {}                 # mã TBMT phiên này đang mở (hoặc đang tự mở) → khóa báo cho tài khoản khác
         self.khoa_chrome = Khoa(self.ho_so(tai_khoan) / f"dung_{self.phien}.lock")
         self._tong = (0.0, None)
         self._khoa_tong = threading.Lock()
@@ -290,11 +292,55 @@ class NhieuGoi:
         return BiChan(f"Gói {ma} đã do {self.ten_tk(chu)} chào. Hai tài khoản không được chào cùng một gói "
                       "(rủi ro thông thầu), Tool Bid không chạy.")
 
+    def _loi_mo(self, ma, tk):
+        """Vì sao tài khoản tk không được mở gói ('' nếu được)."""
+        khac = lambda t, viec: (f"Gói {ma} {viec} {self.ten_tk(t)}. Hai tài khoản không được vào cùng một gói (rủi ro "
+                                "thông thầu), Tool Bid không mở.")
+        c = self._doc("goi_tai_khoan.json", {}).get(ma)
+        dang = Khoa(self.dir_khoa / f"goi_{ma}.lock").dang_bi_giu(cho=0.15)
+        if c and c["tk"] != tk and (c.get("da_chao") or dang):
+            return khac(c["tk"], "đã do" if c.get("da_chao") else "đang có bot chạy ở") + \
+                ("" if c.get("da_chao") else " Muốn đổi tài khoản thì dừng bot đó trước.")
+        if dang and ma != self.ma_giu:
+            return f"Gói {ma} đang có bot chạy ở một phiên khác: xem gói đó trên thanh theo dõi."
+        for f in self.dir_khoa.glob(f"mo_{ma}_*.lock"):
+            m = re.fullmatch(rf"mo_{ma}_(\w+)_(\d+)", f.stem)
+            if m and m.group(1) != tk and Khoa(f).dang_bi_giu(cho=0.15):
+                return khac(m.group(1), "đang mở ở") + " Muốn đổi tài khoản thì đóng tab gói đó ở tài khoản kia trước."
+        return ""
+
+    def duoc_mo(self, ma, tk=None):
+        """Chặn ngay từ bước mở gói: báo BiChan nếu tài khoản khác đã chào, đang chạy bot hoặc đang mở gói này.
+        tk: tài khoản sẽ mở ('' = tài khoản mới sắp tạo); bỏ trống = tài khoản của phiên này."""
+        loi = self._loi_mo(chuan_ma(ma), self.tk if tk is None else tk)
+        if loi:
+            raise BiChan(loi)
+
+    def danh_dau_mo(self, ds, them=None):
+        """Báo cho các phiên khác: phiên này đang mở các gói `ds`. `them`: gói sắp tự mở, chỉ nhận nếu không bị chặn
+        (kiểm tra và nhận trong một lần khóa, nên hai tài khoản bấm cùng lúc thì chỉ một bên được)."""
+        ds = {chuan_ma(m) for m in ds} - {""}
+        if them:
+            with self._khoa_chung():
+                self.duoc_mo(them)
+                self._giu_mo(chuan_ma(them))
+            ds.add(chuan_ma(them))
+        for m in ds - set(self.khoa_mo):
+            self._giu_mo(m)
+        for m in set(self.khoa_mo) - ds:
+            self.khoa_mo.pop(m).nha()
+
+    def _giu_mo(self, ma):
+        if ma not in self.khoa_mo:
+            k = Khoa(self.dir_khoa / f"mo_{ma}_{self.tk}_{self.phien}.lock")
+            if k.giu(cho=0.3):
+                self.khoa_mo[ma] = k
+
     def giu_goi(self, ma):
         """Giành quyền chạy bot cho gói. Báo BiChan nếu tài khoản khác đã chào hoặc phiên khác đang chạy gói này."""
         ma = chuan_ma(ma)
         with self._khoa_chung():
-            dang = [f.stem[4:] for f in self.dir_khoa.glob("goi_*.lock") if Khoa(f).dang_bi_giu()]
+            dang = [f.stem[4:] for f in self.dir_khoa.glob("goi_*.lock") if Khoa(f).dang_bi_giu(cho=0.1)]
             if not ma and dang:
                 raise BiChan("Không đọc được mã TBMT trên tab Chào giá, trong khi một gói khác đang chạy: không kiểm tra "
                              "được hai gói có trùng nhau không, nên bot không chạy.")
@@ -364,6 +410,24 @@ class NhieuGoi:
             return dang
         chu = self._doc("goi_tai_khoan.json", {})
         return {m for m in dang if (chu.get(m) or {}).get("tk") == self.tk}
+
+    # ---- địa chỉ gói đã mở: riêng từng tài khoản (phiên chào giá là của tài khoản đó), chung cho các phiên cùng tài khoản ----
+    def doc_dia_chi(self):
+        try:
+            return json.loads((self.ho_so(self.tk) / "goi_da_mo.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def ghi_dia_chi(self, cua_minh):
+        """Ghép phần phiên này vừa biết vào tệp, không xóa phần phiên khác ghi. Trả về bảng đầy đủ."""
+        with self._khoa_chung():
+            d = self.doc_dia_chi()
+            for ma, dc in cua_minh.items():
+                d[ma] = dict(d.pop(ma, {}), **dc)
+            while len(d) > 300:
+                d.pop(next(iter(d)))
+            self._ghi(str((self.ho_so(self.tk) / "goi_da_mo.json").relative_to(self.goc)), d)
+        return d
 
     # ---- lịch sử chung ----
     def ghi_lich_su(self, kq):

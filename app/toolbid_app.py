@@ -58,6 +58,13 @@ CONG_GOC = 8900 if DEMO else 8800                      # phiên thêm số n ch�
 NG = NhieuGoi(DATA, PHIEN, os.environ.get("TOOLBID_TK", TK_CHINH), DEMO)
 HO_SO = NG.ho_so(NG.tk)                                # hồ sơ Chrome + đăng nhập của tài khoản phiên này dùng
 HO_SO.mkdir(parents=True, exist_ok=True)
+
+
+def la_trang_thu(url):
+    """Trang giả lập đi kèm (tệp trên máy) hoặc trang mẫu của bài thử tự động: chế độ chạy thử chỉ được dùng ở đây."""
+    return url.startswith(("file:", "http://127.0.0.1:"))
+
+
 # Cửa sổ muasamcong thường nằm sau cửa sổ Tool Bid: không cho Chrome "ru ngủ" trang nền (làm chậm đồng hồ, mạng).
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                "--disable-backgrounding-occluded-windows"]
@@ -199,7 +206,9 @@ class BrowserWorker(threading.Thread):
         self.goi_chon = ""          # mã TBMT người dùng chọn khi cửa sổ có nhiều tab Chào giá
         self.da_ghi_chao = None     # gói đã ghi nhận là tài khoản này có giá chào
         self.viec = None         # generator tự mở / tìm gói đang chạy (mo_goi.py)
-        self.dia_chi = doc_json("goi_da_mo.json", {})     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu
+        self.tab_cho = None      # (mã, tab) đã mở nhưng còn chờ người dùng ký đơn: vẫn tính là tài khoản này đang mở gói
+        self.ma_dang_mo = ""     # gói mà việc tự mở đang nhắm tới
+        self.dia_chi = NG.doc_dia_chi()     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu (của tài khoản này)
         self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
@@ -266,7 +275,7 @@ class BrowserWorker(threading.Thread):
         for p in ([] if tab else self.ctx.pages):
             if p.url.startswith(("http://", "https://", "file:")):
                 pg = p
-        mh = getattr(self, "page_mh", None) if self.rules else self._tim_tab_chao_gia()[0]
+        mh = getattr(self, "page_mh", None) if self.rules else None if tab else self._tim_tab_chao_gia()[0]
         if mh and not mh.page.is_closed():
             pg = mh.page                       # cửa sổ có nhiều gói: hiện đúng tab của gói này
         pg.bring_to_front()
@@ -436,7 +445,8 @@ class BrowserWorker(threading.Thread):
         cap_nhat(cac_goi=[m for _, _, m in thay if m])
         if not thay:
             return None, None
-        mh, snap, _ = next((x for x in thay if self.goi_chon and x[2] == self.goi_chon), thay[0])
+        cu = (STATE["detected"] or {}).get("ma") if NG.chrome_con_nguoi_dung() else ""   # phiên khác vừa mở gói của nó: đừng nhảy theo
+        mh, snap, _ = next((x for m in (self.goi_chon, cu) if m for x in thay if x[2] == m), thay[0])
         return mh, snap
 
     def _dung_goi(self):
@@ -518,6 +528,13 @@ class BrowserWorker(threading.Thread):
 
         def bao(trang_thai, chu):
             cap_nhat(viec={"loai": loai, "ma": ma, "trang_thai": trang_thai, "chu": chu})
+        if ma:
+            try:                               # chặn hai tài khoản cùng gói ngay từ đây, trước khi mở trang nào
+                NG.danh_dau_mo(STATE["cac_goi"], them=ma)
+            except BiChan as e:
+                bao("loi", str(e))
+                return
+            self.ma_dang_mo, self.goi_chon = ma, ma      # phiên này theo đúng gói vừa mở, không nhảy sang tab gói khác
         bao("dang", "Đang mở cửa sổ muasamcong…")
         if loai == "tim":
             cap_nhat(tim=None)
@@ -527,9 +544,10 @@ class BrowserWorker(threading.Thread):
             bao("loi", STATE["error"] or "Không mở được cửa sổ muasamcong.")
             return
         cap_nhat(error="")
-        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi)
+        self.dia_chi = {**NG.doc_dia_chi(), **self.dia_chi}
+        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi, NG.goi_phien_khac_dang_chay)
         self.viec = m.mo(ma) if loai == "mo" else m.tim(arg, lambda ds, n: cap_nhat(tim={"ds": ds, "da_doc": n}))
-        self.viec_bao = bao
+        self.viec_bao, self.mo_giup = bao, m
 
     @staticmethod
     def _ghi_mo_goi(dong):
@@ -542,28 +560,36 @@ class BrowserWorker(threading.Thread):
     def _huy_viec(self, chu=""):
         if self.viec:
             self.viec.close()
-            self.viec = None
+            self.viec, self.ma_dang_mo = None, ""
             if chu:
                 self.viec_bao("loi", chu)
 
     def _buoc_viec(self):
         """Chạy một bước của việc đang làm. Trả về thời gian nghỉ."""
         try:
+            if self.ma_dang_mo:
+                NG.duoc_mo(self.ma_dang_mo)    # tài khoản khác có thể vừa vào gói này bằng tay
             return next(self.viec)
         except StopIteration:
             self._luu_dia_chi()
+            if self.ma_dang_mo:
+                self.tab_cho = (self.ma_dang_mo, getattr(self.mo_giup, "_dich", None))
+        except BiChan as e:
+            self.viec.close()
+            self.viec_bao("loi", str(e))
         except mo_goi.LoiMoGoi as e:
             self.viec_bao("loi", str(e))
         except Exception as e:
             self._ghi_mo_goi("lỗi: " + str(e).splitlines()[0][:300])
             self.viec_bao("loi", "Không làm tiếp được: " + (str(e).splitlines() or [""])[0][:160])
-        self.viec = None
+        self.viec, self.ma_dang_mo = None, ""
         return 0.3
 
     def _luu_dia_chi(self):
-        while len(self.dia_chi) > 300:
-            self.dia_chi.pop(next(iter(self.dia_chi)))
-        ghi_json("goi_da_mo.json", self.dia_chi)
+        try:
+            self.dia_chi = NG.ghi_dia_chi(self.dia_chi)
+        except Exception:
+            pass                               # chỉ là lối tắt cho lần sau: không ghi được thì lần sau tìm lại
 
     def _nho_goi(self, ma, url):
         """Gói đang ở tab Chào giá: nhớ địa chỉ phiên để lần sau mở thẳng, không cần tìm lại."""
@@ -587,7 +613,7 @@ class BrowserWorker(threading.Thread):
         if not mh:
             cap_nhat(error="Chưa thấy tab Chào giá trong cửa sổ muasamcong của Tool Bid.")
             return
-        if DEMO and not mh.page.url.startswith("file:"):
+        if DEMO and not la_trang_thu(mh.page.url):
             cap_nhat(error="Chế độ chạy thử chỉ dùng với trang giả lập. Mở Tool Bid bình thường để chạy trên muasamcong.")
             return
         info = self._thong_tin_goi(mh, snap)
@@ -1067,6 +1093,8 @@ class BrowserWorker(threading.Thread):
             try:
                 if self.ctx is None:
                     self._huy_viec("Cửa sổ muasamcong đã đóng.")
+                if self.ctx is None and NG.khoa_mo:
+                    NG.danh_dau_mo(())
                 if self.ctx is None and STATE["browser"] == "mo":
                     NG.khoa_chrome.nha()
                     cap_nhat(browser="dong", detected=None, cac_goi=[], canh_bao_trung="")
@@ -1074,13 +1102,20 @@ class BrowserWorker(threading.Thread):
                     nghi = self._mot_nhip()
                 else:
                     nghi = 1.0
-                    if self.ctx:
-                        if NG.goi_phien_khac_dang_chay() and NG.chrome_con_nguoi_dung():
+                    nhuong = bool(self.ctx) and bool(NG.goi_phien_khac_dang_chay()) and NG.chrome_con_nguoi_dung()
+                    if nhuong and self.viec and time.monotonic() - getattr(self, "_luc_doc_tab", 0) < 3:
+                        nghi = self._buoc_viec()       # đang tự mở gói: chỉ động tới tab của mình
+                    elif self.ctx:
+                        self._luc_doc_tab = time.monotonic()
+                        if nhuong:
                             nghi = 3.0                 # bot khác đang chạy trong cùng cửa sổ: đọc thưa, nhường máy cho nó
                         self._dong_y_giam_gia()
                         mh, snap = self._tim_tab_chao_gia()
                         info = self._thong_tin_goi(mh, snap) if mh else None
                         cap_nhat(detected=info)
+                        if self.tab_cho and (not self.tab_cho[1] or self.tab_cho[1].is_closed()):
+                            self.tab_cho = None
+                        NG.danh_dau_mo([*STATE["cac_goi"], self.ma_dang_mo, self.tab_cho[0] if self.tab_cho else ""])
                         if mh:
                             self._ghi_nhan_da_chao(info["ma"], snap)
                         else:
@@ -1204,14 +1239,18 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/browser/close":
             WORKER.q.put(("dong", None))
         elif p in ("/api/goi/mo", "/api/goi/tim"):
-            if DEMO:
+            if DEMO and URL_MSC.startswith("file:"):
                 return self._json({"ok": False, "message": "Bản chạy thử dùng trang giả lập, không tìm được gói trên muasamcong."})
             if STATE["running"]:
-                return self._json({"ok": False, "message": "Bot đang chạy: dừng bot hoặc chờ hết phiên rồi mở gói khác."})
+                return self._json({"ok": False, "message": "Bot của gói này đang chạy. Muốn mở thêm gói khác, bấm “+ Thêm gói” ở thanh trên cùng và nhập mã TBMT."})
             if p == "/api/goi/mo":
                 ma = mo_goi.chuan_ma(b.get("ma"))
                 if not ma:
                     return self._json({"ok": False, "message": "Mã TBMT không đúng dạng (ví dụ IB2600633120)."})
+                try:
+                    NG.duoc_mo(ma)
+                except BiChan as e:
+                    return self._json({"ok": False, "message": str(e)})
                 WORKER.q.put(("mo_goi", ma))
             else:
                 so = lambda k: int(re.sub(r"\D", "", str(b.get(k) or "")) or 0)
@@ -1311,6 +1350,11 @@ def tom_tat():
 
 def lenh_phien(viec, b):
     if viec == "them":
+        ma = mo_goi.chuan_ma(b.get("ma"))
+        if str(b.get("ma") or "").strip() and not ma:
+            raise BiChan("Mã TBMT không đúng dạng (ví dụ IB2600633120).")
+        if ma:                                 # bị chặn thì báo ngay, không tạo phiên thừa
+            NG.duoc_mo(ma, str(b.get("tk") or ""))
         p = NG.them(str(b.get("tk") or ""), b.get("ten"), CONG_GOC)
         try:
             t = NG.mo_phien(p)
@@ -1318,7 +1362,14 @@ def lenh_phien(viec, b):
             NG.bo(p["id"])
             raise
         NG.tong_hop(moi=True)
-        return {"ok": True, "phien": t}
+        kq = {"ok": True, "phien": t}
+        if ma:
+            try:
+                r = NG.lenh(t, "goi/mo", {"ma": ma})
+            except Exception:
+                r = {"ok": False, "message": "Đã thêm gói nhưng chưa ra lệnh mở được: bấm Tự mở gói lại."}
+            kq["mo_goi"] = r
+        return kq
     if viec == "doi_ten":
         NG.doi_ten(str(b.get("tk") or ""), b.get("ten"))
         NG.tong_hop(moi=True)
