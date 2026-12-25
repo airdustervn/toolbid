@@ -42,7 +42,7 @@ import phan_tich_gia as PTG
 import base64
 from nhieu_goi import BiChan, Khoa, NhieuGoi, TK_CHINH, chuan_ma
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -799,12 +799,22 @@ class BrowserWorker(threading.Thread):
         vua = getattr(self, "vua_chao", None)          # (giá, lúc) vừa chào xong: trang chưa kịp cập nhật giá của mình thì
         if vua and not self.chot and time.monotonic() - vua[1] < 1.0 and (snap.gia_cua_toi is None or snap.gia_cua_toi > vua[0]):
             return 0.03                                # khoan tính tiếp, kẻo tự hạ thêm một bước thừa
+        # Trang đang cập nhật dở: hạng đã đổi mà giá thấp nhất chưa đổi. Đọc lại ngay kẻo chào thiếu; quá 0,15 giây thì là
+        # bằng giá người chào trước, tính như thường.
+        if (snap.thu_hang or 0) > 1 and snap.gia_cua_toi and snap.gia_thap_nhat and snap.gia_thap_nhat >= snap.gia_cua_toi:
+            self.lech_tu = getattr(self, "lech_tu", None) or time.monotonic()
+            if time.monotonic() - self.lech_tu < 0.15:
+                return 0.01
+        else:
+            self.lech_tu = None
+        if vua and time.monotonic() - vua[1] < 3 and hasattr(self.page_mh, "dong_hop_thanh_cong"):
+            self.page_mh.dong_hop_thanh_cong()         # hộp chúc mừng của lần chào vừa rồi hiện muộn
         d = quyet_dinh(snap, r, st, time.monotonic())
         if self.csv:
             self.csv.write(f"{datetime.now().isoformat(timespec='milliseconds')},{snap.con_lai_giay:.1f},"
                            f"{snap.gia_thap_nhat or ''},{snap.gia_cua_toi or ''},{snap.thu_hang or ''},"
                            f"{d.hanh_dong},{d.gia or ''},\"{d.ly_do}\"\n")
-        info = self._thong_tin_goi(self.page_mh, snap) if int(time.time()) % 5 == 0 else None
+        info = self._thong_tin_goi(self.page_mh, snap) if int(time.time()) % 5 == 0 and d.hanh_dong != "bid" and snap.con_lai_giay > 4 else None
         with LOCK:
             if info:
                 STATE["detected"] = info
@@ -858,13 +868,24 @@ class BrowserWorker(threading.Thread):
                 ghi_log("Lỗi chào giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:200], True)
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
-        if snap.con_lai_giay <= 3:
-            return 0.02                       # 3 giây cuối: đọc liên tục, bị vượt là chào lại ngay
-        return 0.25 if gan_het else 0.4       # đọc màn hình dày hơn để phát hiện mất hạng nhanh (chỉ đọc chữ, nhẹ)
+        if snap.con_lai_giay <= 4:
+            return self._nghi_doi(0.05)       # giây cuối: đọc liên tục, bị vượt là chào lại ngay
+        return self._nghi_doi(0.25 if gan_het else 0.4)
+
+    def _nghi_doi(self, giay):
+        """Nghỉ giữa hai lần đọc nhưng vẫn canh trang: giá hoặc hạng đổi thì đọc lại ngay. Có lệnh mới (vd Dừng) cũng thôi chờ."""
+        het = time.monotonic() + giay
+        try:
+            while self.q.empty() and (con := het - time.monotonic()) > 0.004:
+                if self.page_mh.cho_doi(min(con, 0.1)):
+                    break
+        except Exception:                      # trang đang tải lại: nghỉ như thường, nhịp sau đọc lại
+            return max(0.0, het - time.monotonic())
+        return 0.0
 
     # ---------------- Chốt giây cuối ----------------
     def _cap_nhat_tick(self, snap):
-        """Mỗi lần đọc đồng hồ trang (hiện số giây nguyên, làm tròn LÊN) còn N giây, đọc xong lúc t1  →  giờ đóng ≤ t1 + N.
+        """Mỗi lần đọc đồng hồ trang còn tối đa N giây (chup() đã cộng 1 vì trang làm tròn xuống), đọc xong lúc t1  →  giờ đóng ≤ t1 + N.
         Lấy giá trị nhỏ nhất qua nhiều lần đọc. Chiều kia chỉ biết giờ đóng > mốc đó − 1 giây: số trên trang có thể cũ,
         vì trang chỉ vẽ lại đồng hồ mỗi 0,25–1 giây. Tính theo time.monotonic()."""
         c = self.chot
