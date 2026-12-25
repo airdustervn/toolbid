@@ -90,10 +90,12 @@ async function activateOrCheck(b: Record<string, unknown>, isActivate: boolean) 
     await audit("app", "activate", lic.id, { machine_id: mid, machine_name: b.machine_name });
   }
   const iat = Date.now();
+  const ek = (await config()).engine_key;   // khóa giải mã lõi engine, chỉ phát cho giấy phép hợp lệ
   const token = await sign({
     v: 1, key, customer: lic.customer, plan: lic.plan, plan_name: PLANS[lic.plan]?.name ?? lic.plan,
     max: lic.max_machines, exp: lic.expires_at, mid,
     iat: new Date(iat).toISOString(), chk: new Date(iat + OFFLINE_DAYS * 86400000).toISOString(),
+    ...(ek ? { ek } : {}),
   });
   return json({ ok: true, token });
 }
