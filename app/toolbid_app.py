@@ -42,7 +42,7 @@ import phan_tich_gia as PTG
 import base64
 from nhieu_goi import BiChan, Khoa, NhieuGoi, TK_CHINH, chuan_ma
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -73,6 +73,9 @@ CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-back
 SOM_NHAT = 0.95        # Chốt giây cuối: máy chủ không được nhận giá sớm hơn chừng này giây trước giờ đóng
 
 
+CAM_TAI_LAI = 15       # còn dưới chừng này giây mà trang vẫn đọc được thì không tự tải lại
+
+
 def ban_quyen():
     if DEMO:
         return {"valid": True, "state": "chay_thu", "message": "Chế độ chạy thử trên trang giả lập", "demo": True}
@@ -99,6 +102,7 @@ def ghi_json(name, obj):
 SETTINGS = doc_json("cai_dat.json", {"setup_done": False, "ma_ban_quyen": "", "ten_cong_ty": "",
                                      "telegram": {"bot_token": "", "chat_id": ""}})
 SETTINGS.setdefault("tu_dong_y_giam_gia", True)
+SETTINGS.setdefault("tu_tai_lai", True)             # muasamcong lỗi lúc bot đang chạy thì tự tải lại và vào lại gói
 SETTINGS.setdefault("tu_bam_co", True)              # tự bấm "Có" khi muasamcong hỏi xác nhận chào giá
 ManHinhMuaSamCong.tu_bam_co = bool(SETTINGS["tu_bam_co"])      # tự bấm Đồng ý trên hộp thoại xác nhận giảm giá
 SETTINGS.setdefault("bat_buoc_phan_tich", False)   # file phân tích giá là tùy chọn
@@ -210,6 +214,8 @@ class BrowserWorker(threading.Thread):
         self.da_ghi_chao = None     # gói đã ghi nhận là tài khoản này có giá chào
         self.viec = None         # generator tự mở / tìm gói đang chạy (mo_goi.py)
         self.tab_cho = None      # (mã, tab) đã mở nhưng còn chờ người dùng ký đơn: vẫn tính là tài khoản này đang mở gói
+        self.ph = None           # generator tự tải lại trang khi muasamcong lỗi giữa phiên (mo_goi.phuc_hoi)
+        self.dong_tay = False    # người dùng tự đóng cửa sổ bằng lệnh của Tool Bid: đừng tự mở lại
         self.ma_dang_mo = ""     # gói mà việc tự mở đang nhắm tới
         self.dia_chi = NG.doc_dia_chi()     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu (của tài khoản này)
         self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
@@ -698,6 +704,9 @@ class BrowserWorker(threading.Thread):
         self.ma_phien, self.url_phien, self.bao_lac = info["ma"], mh.page.url, False
         self._ghi_nhan_da_chao(info["ma"], snap)
         self.st, self.page_mh = State(), mh
+        self.ph, self.mat_tu, self.khong_o_tu, self.dh_trang, self.loi_chao = None, None, None, None, 0
+        self.lan_tai_cuoi, self.luc_xem_o, self.luc_mo_lai, self.dong_tay = -1e9, 0.0, -1e9, False
+        self.het_uoc = time.monotonic() + snap.con_lai_giay
         mh.ma_goi = info["ma"]          # trước mỗi lần bấm, kiểm tra tab vẫn là gói này
         self.vua_chao = None
         self.bao_san, self.lan_vuot_truoc, self.de_xuat_cuoi, self.last_snap = False, None, None, snap
@@ -745,6 +754,9 @@ class BrowserWorker(threading.Thread):
         if getattr(self, "chot", None) and self.chot.get("dong_ho"):
             self.chot["dong_ho"].dung()
         self.rules = None
+        if self.ph:
+            self.ph.close()
+            self.ph = None
         if n_bid:
             try:
                 NG.da_chao(self.ma_phien)
@@ -761,19 +773,31 @@ class BrowserWorker(threading.Thread):
     def _mot_nhip(self):
         r, st = self.rules, self.st
         nap_cai_dat()                          # đổi "Tự bấm Có" ở gói khác thì bot này cũng theo ngay
+        if self.ph:
+            return self._buoc_phuc_hoi()
+        doi_goi = False
         t_doc0 = time.monotonic()
         try:
             snap = self.page_mh.chup()
             self.t_doc = (t_doc0, time.monotonic())
             if not self._dung_goi():
+                doi_goi = True                 # trang vẫn chạy nhưng là gói khác: người dùng tự chuyển, không giành tab
                 raise RuntimeError(f"Tab đã chuyển sang gói {self._ma_goi(self.page_mh) or 'khác'}. Mở lại gói {self.ma_phien} để bot chạy tiếp.")
         except Exception as e:
             t_doc0 = time.monotonic()
             mh, snap = self._tim_tab_chao_gia(self.ma_phien)
             last = getattr(self, "last_snap", None)
-            if not mh and last and last.con_lai_giay <= 3:
+            if not mh and last and self._con_uoc() <= 0:
                 self._ket_thuc(last, "Hết thời gian chào giá")
                 return 1.0
+            if not mh and not doi_goi and SETTINGS.get("tu_tai_lai", True):
+                self.mat_tu = self.mat_tu or time.monotonic()
+                con = self._con_uoc()
+                if time.monotonic() - self.mat_tu < 1.2:       # trang có thể đang tự vẽ lại: chờ một nhịp ngắn
+                    return 0.1
+                if con > 4 and not (self.ctx is None and (self.dong_tay or con < 20)):
+                    self._bat_phuc_hoi("không đọc được màn hình Chào giá")
+                    return 0.0
             if not mh:
                 st.loi = getattr(st, "loi", 0) + 1
                 cap_nhat(dot="do", act="Không đọc được màn hình Chào giá của gói này, bot tạm ngưng chào", why=str(e).splitlines()[0][:160])
@@ -784,8 +808,16 @@ class BrowserWorker(threading.Thread):
             mh.ma_goi = getattr(self.page_mh, "ma_goi", "")
             self.page_mh = mh
             self.t_doc = (t_doc0, time.monotonic())
-        st.loi = 0
+        st.loi, self.mat_tu = 0, None
         self.last_snap = snap
+        self.het_uoc = time.monotonic() + snap.con_lai_giay
+        ly_do = self._trang_hong(snap)
+        if ly_do:
+            self._bat_phuc_hoi(ly_do)
+            return 0.0
+        if self._con_uoc() < -5:                # đồng hồ trên trang đứng luôn cho tới quá giờ đóng
+            self._ket_thuc(snap, "Hết giờ, đồng hồ trên trang đã đứng: xem lại giá và hạng trên muasamcong")
+            return 1.0
         self._ghi_nhan_da_chao(self.ma_phien, snap)
         with LOCK:
             ph = (STATE.get("phien") or {}).get("phan_tich")
@@ -853,6 +885,7 @@ class BrowserWorker(threading.Thread):
                 st.so_lan_da_bid += 1
                 st.lan_bid_cuoi = time.monotonic()
                 self.vua_chao = (d.gia, st.lan_bid_cuoi)
+                self.loi_chao = 0
                 with LOCK:
                     STATE["n_bid"] += 1
                 ghi_log(f"Chào {d.gia:,} đ".replace(",", "."), "thành công · " + d.ly_do)
@@ -865,6 +898,7 @@ class BrowserWorker(threading.Thread):
                     canh_bao("muasamcong đang hiện hộp thoại Tool Bid không nhận ra – vào xem ngay")
                 return 1.0
             except Exception as e:
+                self.loi_chao += 0 if str(e).startswith("Hệ thống báo") else 1
                 ghi_log("Lỗi chào giá", f"[bản {VERSION}] " + str(e).splitlines()[0][:200], True)
                 canh_bao(f"LỖI CHÀO GIÁ {d.gia:,} đ – kiểm tra ngay".replace(",", "."))
         gan_het = r.chot_cuoi_giay and snap.con_lai_giay <= r.chot_cuoi_giay + 10
@@ -881,6 +915,92 @@ class BrowserWorker(threading.Thread):
                     break
         except Exception:                      # trang đang tải lại: nghỉ như thường, nhịp sau đọc lại
             return max(0.0, het - time.monotonic())
+        return 0.0
+
+    # ---------------- muasamcong lỗi giữa phiên: tự tải lại ----------------
+    def _con_uoc(self):
+        """Số giây còn lại của phiên, tính tiếp được cả khi không đọc được trang."""
+        return getattr(self, "het_uoc", 0) - time.monotonic()
+
+    def _trang_hong(self, snap):
+        """Trang vẫn đọc được nhưng không chào được: đồng hồ đứng, mất ô nhập giá, chào lỗi liên tiếp. Trả về lý do cần tải lại.
+        Sát giờ đóng thì không tải lại: trang còn đọc được, tải lại có thể lỡ lượt chào."""
+        now, n = time.monotonic(), snap.con_lai_giay
+        if self.dh_trang is None or self.dh_trang[0] != n:
+            self.dh_trang = (n, now)
+        elif now - self.dh_trang[1] > 2:
+            # Đồng hồ đứng thì số giây còn lại trên trang là số cũ: trừ đi phần đã đứng.
+            self.het_uoc = self.dh_trang[1] + n
+        if not SETTINGS.get("tu_tai_lai", True) or n <= CAM_TAI_LAI or now - self.lan_tai_cuoi < 45:
+            return ""
+        c = self.chot
+        if c and (c["da_dien"] or c["da_chot"]):
+            return ""
+        if now - self.dh_trang[1] > 6:
+            return "đồng hồ trên trang đứng yên" if self._con_uoc() > CAM_TAI_LAI else ""
+        if self.loi_chao >= 2:
+            return "chào giá lỗi liên tiếp"
+        if now - self.luc_xem_o > 2 and hasattr(self.page_mh, "co_o_gia"):
+            self.luc_xem_o = now
+            if self.page_mh.co_o_gia():
+                self.khong_o_tu = None
+            else:
+                self.khong_o_tu = self.khong_o_tu or now
+        return "không thấy ô nhập giá" if self.khong_o_tu and now - self.khong_o_tu > 4 else ""
+
+    def _bat_phuc_hoi(self, ly_do):
+        self.ly_do_ph, self.luc_ph, self.lan_tai_cuoi = ly_do, time.monotonic(), time.monotonic()
+        ghi_log("muasamcong lỗi", f"{ly_do}, Tool Bid tự tải lại và vào lại gói {self.ma_phien}, còn {max(0, self._con_uoc()):.0f} giây", True)
+        canh_bao(f"muasamcong lỗi ({ly_do}): Tool Bid đang tự tải lại trang")
+        self.ph = self._phuc_hoi()
+
+    def _phuc_hoi(self):
+        """Generator, mỗi bước nhường luồng để vẫn nhận lệnh Dừng. Trả về tab đang ở màn hình Chào giá."""
+        def bao(trang_thai, chu):
+            if trang_thai == "can_ban" and getattr(self, "bao_ph", None) != (self.luc_ph, chu):
+                self.bao_ph = (self.luc_ph, chu)
+                ghi_log("Cần bạn làm ngay", chu, True)
+                canh_bao("CẦN BẠN LÀM NGAY: " + chu)
+            cap_nhat(dot="do" if trang_thai == "can_ban" else "cam",
+                     act="Cần bạn đăng nhập lại" if trang_thai == "can_ban" else "muasamcong lỗi, đang tự tải lại", why=chu)
+        if self.ctx is None:
+            while self.ctx is None:
+                if time.monotonic() - self.luc_mo_lai > 15:
+                    self.luc_mo_lai = time.monotonic()
+                    bao("dang", "Cửa sổ muasamcong đã đóng, đang mở lại…")
+                    self._mo()
+                yield 0.5
+            cap_nhat(error="")
+        pg = self.page_mh.page
+        try:
+            pg = pg if pg in self.ctx.pages else None
+        except Exception:
+            pg = None
+        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi, NG.goi_phien_khac_dang_chay)
+        return (yield from m.phuc_hoi(self.ma_phien, pg, self.url_phien, self._con_uoc))
+
+    def _buoc_phuc_hoi(self):
+        if self._con_uoc() <= 0:
+            self.ph.close()
+            self.ph = None
+            self._ket_thuc(self.last_snap, "Hết giờ khi muasamcong đang lỗi: xem lại giá và hạng trên trang")
+            return 1.0
+        try:
+            return next(self.ph)
+        except StopIteration as e:
+            mh = ManHinhMuaSamCong(e.value, {})
+            mh.ma_goi = self.ma_phien
+            self.page_mh, self.url_phien = mh, e.value.url
+            if self.chot:                      # ô giá đã trống lại: điền lại trước giờ chốt
+                self.chot["da_dien"] = self.chot["da_kiem_tra"] = False
+            ghi_log("Đã vào lại màn hình Chào giá", f"sau {time.monotonic() - self.luc_ph:.1f} giây, bot chạy tiếp")
+            canh_bao("Đã vào lại màn hình Chào giá, bot chạy tiếp")
+        except Exception as e:                 # vd Chrome vừa đóng, hoặc chờ đăng nhập quá lâu: thử lại từ đầu
+            self._ghi_mo_goi("phục hồi: " + (str(e).splitlines() or [""])[0][:200])
+            self.ph = None if self.dong_tay else self._phuc_hoi()
+            return 1.0
+        self.ph, self.mat_tu, self.khong_o_tu, self.dh_trang, self.loi_chao = None, None, None, None, 0
+        self.lan_tai_cuoi = time.monotonic()
         return 0.0
 
     # ---------------- Chốt giây cuối ----------------
@@ -1218,6 +1338,7 @@ class BrowserWorker(threading.Thread):
                     self._mo()
                 elif cmd == "dong":
                     self._huy_viec("Đã dừng vì cửa sổ muasamcong đóng.")
+                    self.dong_tay = True
                     self._dong(het=bool(arg))
                 elif cmd == "bat_dau" and not self.rules:
                     self._huy_viec("Đã dừng để bật bot.")
@@ -1228,6 +1349,11 @@ class BrowserWorker(threading.Thread):
                     self._lam_viec(cmd[:-4], arg)
                 elif cmd == "huy_viec":
                     self._huy_viec("Đã dừng.")
+                elif cmd == "tai_lai" and self.rules and not self.ph:
+                    if self._con_uoc() > CAM_TAI_LAI:
+                        self._bat_phuc_hoi("bạn bấm Tải lại trang")
+                    else:
+                        ghi_log("Không tải lại", f"còn dưới {CAM_TAI_LAI} giây, tải lại có thể lỡ lượt chào", True)
                 elif cmd == "dung" and self.rules:
                     self._ket_thuc(None, "Người dùng bấm dừng khẩn cấp")
                     cap_nhat(dot="do", act="Bot đã dừng. Bạn tự chào giá nếu cần.")
@@ -1437,6 +1563,8 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/license/refresh":
             LIC.refresh()
             return self._json({"ok": True, "license": ban_quyen()})
+        elif p == "/api/tai_lai":
+            WORKER.q.put(("tai_lai", None))
         elif p == "/api/stop":
             WORKER.q.put(("dung", None))
         elif p.startswith("/api/phien/"):
@@ -1457,7 +1585,7 @@ class Handler(SimpleHTTPRequestHandler):
             cap_nhat(mode="de_xuat" if b.get("mode") == "de_xuat" else "tu_dong")
         elif p == "/api/settings":
             nap_cai_dat()
-            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia", "tu_bam_co"):
+            for k in ("ma_ban_quyen", "ten_cong_ty", "setup_done", "bat_buoc_phan_tich", "tu_dong_y_giam_gia", "tu_bam_co", "tu_tai_lai"):
                 if k == "tu_bam_co" and k in b:
                     ManHinhMuaSamCong.tu_bam_co = bool(b[k])
                 if k in b:

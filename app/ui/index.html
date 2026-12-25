@@ -237,6 +237,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="tuBamCo" style="width:22px;height:22px;flex:none;accent-color:#e4002b"><span><b>Tự bấm “Có” khi muasamcong hỏi xác nhận chào giá</b><span class="small mut" style="display:block">Chỉ bấm khi số tiền trong hộp đúng giá bot định chào, sai thì bấm “Không”.</span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="tuTaiLai" style="width:22px;height:22px;flex:none;accent-color:#e4002b"><span><b>Tự tải lại khi muasamcong bị lỗi</b><span class="small mut" style="display:block">Trang trắng, đứng hình hay mất ô giá: Tool Bid tải lại, vào lại đúng gói rồi điền giá tiếp. Nếu phải đăng nhập lại, Tool Bid báo để bạn đăng nhập.</span></span></label>
     <div class="small mut" id="startHint"></div>
     <div class="card" id="sanXacNhan" style="display:none;border-left:4px solid #e4002b"></div>
   </div>
@@ -260,6 +261,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
     <div style="display:flex;flex-wrap:wrap;gap:10px">
       <button type="button" class="btn red" id="stopB">Dừng khẩn cấp</button>
       <button type="button" class="btn" id="modeB">Chuyển sang đề xuất</button>
+      <button type="button" class="btn" id="taiLaiB" title="Tải lại trang chào giá rồi vào lại đúng gói. Còn dưới 15 giây thì không tải lại.">Tải lại trang chào giá</button>
       <button type="button" class="btn" id="showB">Hiện cửa sổ muasamcong</button>
       <a class="btn" href="#history" id="toRes" style="display:none">Xem kết quả</a>
     </div>
@@ -506,6 +508,7 @@ $('giamXoa').onclick = () => { const sel = ui.giamSel; if (!sel || sel === MOI |
   delete ui.giam[sel]; ui.giamSel = maGoi() || MOI; saveUi(); giamBox.sel = null; renderPrep(); };
 $('giamChon').onchange = () => { ui.giamSel = $('giamChon').value; saveUi(); renderPrep(); };
 $('tuBamCo').onchange = () => api('settings', {tu_bam_co: $('tuBamCo').checked});
+$('tuTaiLai').onchange = () => api('settings', {tu_tai_lai: $('tuTaiLai').checked});
 $('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
   const dm = maGoi();
@@ -677,6 +680,7 @@ $('startB').onclick = async () => {
 // ---------- đang chạy ----------
 $('stopB').onclick = () => api('stop', {});
 $('modeB').onclick = () => api('mode', {mode: S.mode === 'tu_dong' ? 'de_xuat' : 'tu_dong'});
+$('taiLaiB').onclick = () => api('tai_lai', {});
 $('showB').onclick = () => api('browser/open', {});
 function renderRun() {
   const d = S.detected || {}, ph = S.phien || {}, r = S.rules || {};
@@ -696,7 +700,7 @@ function renderRun() {
   const phPt = (S.phien || {}).phan_tich;
   $('rLai').innerHTML = phPt ? (S.lai ? `Nếu trúng ở giá của bạn: lãi <b>${f(S.lai.lai)} đ (${(S.lai.ty_le * 100).toFixed(1).replace('.', ',')}% trên giá chưa VAT)</b> · giá thấp nhất còn lãi ${f(phPt.gia_san_co_lai)} đ` : `Giá thấp nhất còn lãi: ${f(phPt.gia_san_co_lai)} đ`) : '';
   $('modeB').textContent = S.mode === 'tu_dong' ? 'Chuyển sang đề xuất' : 'Bật lại tự động';
-  $('stopB').style.display = S.running ? '' : 'none'; $('modeB').style.display = S.running ? '' : 'none';
+  $('stopB').style.display = S.running ? '' : 'none'; $('modeB').style.display = $('taiLaiB').style.display = S.running ? '' : 'none';
   $('toRes').style.display = S.running ? 'none' : '';
   $('rLog').innerHTML = S.log.map(l => `<div><time>${esc(l.t)}</time><span><b class="${l.do ? 'r' : /^(Chào|Chốt) \d/.test(l.h) ? 'ok' : ''}">${esc(l.h)}</b> ${esc(l.b)}</span></div>`).join('') || '<div><time></time><span class="mut">Chưa có hoạt động</span></div>';
   const fresh = d.luc && Date.now() / 1000 - d.luc < 8;
@@ -729,7 +733,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; $('tuTaiLai').checked = S.settings.tu_tai_lai !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';

@@ -230,6 +230,16 @@ class ManHinhMuaSamCong:
                 return fr.locator("[data-toolbid-gia]").first
         raise RuntimeError("Không tìm thấy ô nhập giá đang hiện trên tab Chào giá (cửa sổ muasamcong bị thu nhỏ, đang ở tab khác, hay có hộp thoại che?)")
 
+    def co_o_gia(self):
+        """Có ô nhập giá dùng được, hoặc đang có hộp thoại che (việc của người dùng, không phải trang hỏng)."""
+        if self.hop_thoai():
+            return True
+        try:
+            self._o_gia()
+            return True
+        except RuntimeError:
+            return False
+
     def dien_gia(self, gia):
         """Gõ giá và nhấn Enter để hệ thống kiểm tra đơn giá – CHƯA bấm Chào giá (dùng để điền sẵn trước giờ chốt).
         Thời hạn ngắn: không để một lần thử treo 30 giây mặc định của Playwright (lỡ giờ chốt)."""

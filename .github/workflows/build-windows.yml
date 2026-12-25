@@ -58,6 +58,9 @@ jobs:
       - name: Thử chào lại khi bị vượt, kể cả trong giây cuối cùng (trang mẫu như phiên thật)
         env: { PYTHONUTF8: "1" }
         run: python build/do_phan_ung.py 2
+      - name: Thử tự tải lại khi muasamcong lỗi giữa phiên (trang mẫu)
+        env: { PYTHONUTF8: "1" }
+        run: python build/thu_tai_lai.py
       - name: Đóng gói ToolBid.exe
         run: >
           pyinstaller --noconfirm --clean --windowed --name ToolBid
@@ -68,7 +71,7 @@ jobs:
       - name: Tạo bộ cài
         shell: pwsh
         env:
-          TOOLBID_VERSION: "1.8.0"
+          TOOLBID_VERSION: "1.9.0"
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
