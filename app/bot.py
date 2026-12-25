@@ -19,7 +19,19 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
-from engine import Rules, Snapshot, State, quyet_dinh
+def _E():
+    """Lấy module engine (đã giải mã bằng khóa giấy phép), nạp nếu cần."""
+    import sys
+    m = sys.modules.get("engine")
+    if m is not None:
+        return m
+    import nhan
+    nhan.nap_engine()
+    m = sys.modules.get("engine")
+    if m is not None:
+        return m
+    import engine  # chạy từ mã nguồn
+    return engine
 
 
 # ---------- tiện ích ----------
@@ -105,7 +117,7 @@ class ManHinhPhien:
             con_lai = doc_thoi_gian_con_lai(self._text("thoi_gian_con_lai"))
             if con_lai is None:
                 raise RuntimeError("Không đọc được thời gian còn lại – đặt 'thoi_diem_ket_thuc'")
-        return Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
+        return _E().Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
                         gia_thap_nhat=doc_so(self._text("gia_thap_nhat")),
                         gia_cua_toi=doc_so(self._text("gia_cua_toi")),
                         thu_hang=doc_so(self._text("thu_hang")),
@@ -190,7 +202,7 @@ class ManHinhMuaSamCong:
                 con_lai = max(0.0, self._luc_so_0 + 1 - time.monotonic())
         m = re.search(self.MAU["thu_hang"], text)
         gia_toi = self._gia(text, "gia_cua_toi")
-        return Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
+        return _E().Snapshot(gia_tran=gia_tran, buoc_gia=buoc,
                         gia_thap_nhat=self._gia(text, "gia_thap_nhat"),
                         gia_cua_toi=gia_toi,
                         thu_hang=int(m.group(1)) if (m and gia_toi) else None,
@@ -702,8 +714,8 @@ def gio_sang_epoch(gio, ngay=None, hom_nay=None):
 
 # ---------- vòng lặp chính ----------
 def chay(cfg, cho_nguoi_dung=True):
-    r = Rules(**cfg["rules"])
-    st = State()
+    r = _E().Rules(**cfg["rules"])
+    st = _E().State()
     log = GhiLog(cfg.get("file_log", "toolbid_log.csv"))
     chu_ky = cfg.get("chu_ky_doc_giay", 1.0)
     chu_ky_nuoc_rut = cfg.get("chu_ky_nuoc_rut_giay", 0.3)
@@ -736,7 +748,7 @@ def chay(cfg, cho_nguoi_dung=True):
                 time.sleep(chu_ky)
                 continue
 
-            d = quyet_dinh(s, r, st, time.monotonic())
+            d = _E().quyet_dinh(s, r, st, time.monotonic())
             log.ghi(s, d)
             print(f"[{s.con_lai_giay:7.1f}s] thấp nhất={s.gia_thap_nhat} của tôi={s.gia_cua_toi} "
                   f"hạng={s.thu_hang} -> {d.hanh_dong} {d.gia or ''} ({d.ly_do})")

@@ -1,13 +1,22 @@
 # Tạo bộ cài ToolBid_Setup.exe trên máy chủ Windows của GitHub.
-# Cách dùng: đẩy thư mục ToolBid lên một repo GitHub (riêng tư) → tab Actions → "Build Tool Bid" → Run workflow.
-# Xong khoảng 5 phút, tải file ở mục Artifacts của lần chạy.
+# Cách dùng: đẩy mã lên repo riêng tư → tab Actions → "Build Tool Bid" → Run workflow.
+# Xong khoảng 5-8 phút, tải file ở mục Artifacts của lần chạy.
+#
+# BẢO MẬT CHỐNG CRACK:
+#  - engine.py (logic chào giá) được mã hóa AES-256-GCM thành engine.enc; khóa chỉ nằm
+#    trong giấy phép hợp lệ. Cần secret ENGINE_KEY (base64url 32 byte) trong repo.
+#  - lam_roi = true: che mã bytecode bằng PyArmor.
+#  - Nếu có secret CODE_SIGN_PFX_BASE64 + CODE_SIGN_PASSWORD thì ký số .exe.
 name: Build Tool Bid
 on:
   workflow_dispatch:
     inputs:
       chan_doan: { description: "Chỉ thử lặp lại cài đè và tự mở nhiều gói trên 3 máy, không tạo bản phát hành", type: boolean, default: false }
+      lam_roi: { description: "Che mã bằng PyArmor (chống dịch ngược)", type: boolean, default: false }
   push:
     tags: ["v*"]
+env:
+  TOOLBID_ENGINE_KEY: ${{ secrets.ENGINE_KEY }}   # chỉ để kiểm thử build; bản phát hành không đặt biến này
 jobs:
   chan_doan:
     if: ${{ inputs.chan_doan }}
@@ -18,11 +27,16 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python -m pip install playwright==1.63.0 pyinstaller==6.11.1 "cryptography>=42" "openpyxl>=3.1"
+      - name: Mã hóa engine
+        env: { ENGINE_KEY: "${{ secrets.ENGINE_KEY }}" }
+        run: |
+          python build/ma_hoa_engine.py app/engine.py app/engine.enc
+          del app\engine.py
       - run: >
           pyinstaller --noconfirm --clean --windowed --name ToolBid
           --icon app/toolbid.ico --paths app
-          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;."
-          --collect-all playwright
+          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." --add-data "app/engine.enc;."
+          --exclude-module engine --collect-all playwright
           app/launcher.py
       - shell: pwsh
         env: { TOOLBID_VERSION: "0.0.0" }
@@ -46,6 +60,7 @@ jobs:
         with: { python-version: "3.12" }
       - name: Cài thư viện
         run: python -m pip install playwright==1.63.0 pyinstaller==6.11.1 "cryptography>=42" "openpyxl>=3.1"
+      # ---- kiểm thử từ mã nguồn (engine.py bản rõ còn nguyên) ----
       - name: Thử Chrome không bị chớp khi nằm chờ
         env: { PYTHONIOENCODING: "utf-8" }
         run: python build/thu_chop_tab.py
@@ -61,33 +76,68 @@ jobs:
       - name: Thử tự tải lại khi muasamcong lỗi giữa phiên (trang mẫu)
         env: { PYTHONUTF8: "1" }
         run: python build/thu_tai_lai.py
+      - name: Thử khóa engine bằng giấy phép (có/không có khóa)
+        run: python build/thu_khoa_engine.py
+      # ---- mã hóa engine + che mã ----
+      - name: Mã hóa engine (engine.py -> engine.enc)
+        env: { ENGINE_KEY: "${{ secrets.ENGINE_KEY }}" }
+        run: |
+          python build/ma_hoa_engine.py app/engine.py app/engine.enc
+          del app\engine.py
+      - name: Che mã bằng PyArmor
+        if: ${{ inputs.lam_roi }}
+        shell: pwsh
+        run: |
+          python -m pip install pyarmor
+          $mods = "launcher","toolbid_app","bot","license","nhan","phan_tich_gia"
+          $args = $mods | ForEach-Object { "app/$_.py" }
+          pyarmor gen -O obf $args
+          if ($LASTEXITCODE -ne 0) { throw "PyArmor loi" }
+          Copy-Item obf/*.py app/ -Force
+          $rt = Get-ChildItem obf -Directory -Filter "pyarmor_runtime_*" | Select-Object -First 1
+          Copy-Item $rt.FullName (Join-Path app $rt.Name) -Recurse -Force
+          "PYARMOR_RT=$($rt.Name)" | Out-File -Append $env:GITHUB_ENV
       - name: Đóng gói ToolBid.exe
-        run: >
-          pyinstaller --noconfirm --clean --windowed --name ToolBid
-          --icon app/toolbid.ico --paths app
-          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;."
-          --collect-all playwright
-          app/launcher.py
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ($env:PYARMOR_RT) { $extra = @("--add-data", "app/$($env:PYARMOR_RT);$($env:PYARMOR_RT)", "--hidden-import", "$env:PYARMOR_RT") }
+          pyinstaller --noconfirm --clean --windowed --name ToolBid `
+            --icon app/toolbid.ico --paths app `
+            --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." --add-data "app/engine.enc;." `
+            --exclude-module engine --collect-all playwright `
+            @extra app/launcher.py
+      - name: Ký số ToolBid.exe (nếu có chứng chỉ)
+        env:
+          CODE_SIGN_PFX_BASE64: ${{ secrets.CODE_SIGN_PFX_BASE64 }}
+          CODE_SIGN_PASSWORD: ${{ secrets.CODE_SIGN_PASSWORD }}
+        shell: pwsh
+        run: ./build/ky_so.ps1 dist/ToolBid/ToolBid.exe
       - name: Tạo bộ cài
         shell: pwsh
         env:
-          TOOLBID_VERSION: "1.9.0"
+          TOOLBID_VERSION: "1.9.1"
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc build/installer.iss
+      - name: Ký số bộ cài (nếu có chứng chỉ)
+        env:
+          CODE_SIGN_PFX_BASE64: ${{ secrets.CODE_SIGN_PFX_BASE64 }}
+          CODE_SIGN_PASSWORD: ${{ secrets.CODE_SIGN_PASSWORD }}
+        shell: pwsh
+        run: Get-ChildItem dist/ToolBid_Setup_*.exe | ForEach-Object { ./build/ky_so.ps1 $_.FullName }
+      # ---- kiểm thử bản .exe đã mã hóa engine (dùng TOOLBID_ENGINE_KEY để mô phỏng giấy phép) ----
       - name: Thử cài đè khi Tool Bid đang chạy
         shell: pwsh
         timeout-minutes: 10
         run: ./build/thu_cai_de.ps1
       - name: Thử nhiều gói, nhiều tài khoản cùng lúc (trang giả lập)
-        env:
-          PYTHONUTF8: "1"
+        env: { PYTHONUTF8: "1" }
         run: python build/thu_nhieu_goi.py dist/ToolBid/ToolBid.exe
       - name: Thử tự mở gói khi chạy nhiều gói, nhiều tài khoản (trang mẫu)
-        env:
-          PYTHONUTF8: "1"
+        env: { PYTHONUTF8: "1" }
         run: python build/thu_mo_nhieu_goi.py dist/ToolBid/ToolBid.exe
       - name: Đi trọn đường dùng thật qua giao diện, gồm nâng cấp từ bản 1.4.10 (trang mẫu)
         shell: pwsh

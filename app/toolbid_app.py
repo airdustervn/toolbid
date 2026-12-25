@@ -31,7 +31,24 @@ from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from engine import Rules, Snapshot, State, con_dung, gia_theo_buoc, quyet_dinh
+import nhan
+
+
+def _E():
+    """Lấy module engine (đã giải mã bằng khóa giấy phép), nạp nếu cần."""
+    m = sys.modules.get("engine")
+    if m is not None:
+        return m
+    nhan.nap_engine()
+    m = sys.modules.get("engine")
+    if m is not None:
+        return m
+    try:
+        import engine  # chạy từ mã nguồn
+        return engine
+    except Exception:
+        raise RuntimeError("Chưa kích hoạt bản quyền hợp lệ nên chưa thể chạy bot. "
+                           "Vui lòng kích hoạt mã bản quyền rồi thử lại.")
 from bot import HopThoaiLa, ManHinhMuaSamCong, gio_sang_epoch
 from dong_ho import DongHoMayChu
 import hsdt
@@ -42,7 +59,7 @@ import phan_tich_gia as PTG
 import base64
 from nhieu_goi import BiChan, Khoa, NhieuGoi, TK_CHINH, chuan_ma
 
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -53,6 +70,7 @@ URL_MSC = os.environ.get("TOOLBID_URL", "https://muasamcong.mof.gov.vn")
 HEADLESS = os.environ.get("TOOLBID_HEADLESS") == "1"
 DEMO = os.environ.get("TOOLBID_DEMO") == "1"   # chạy thử trên trang giả lập: không cần bản quyền
 LIC = License(str(DATA), VERSION)
+nhan.nap_engine()   # nạp lõi engine bằng khóa từ giấy phép (nếu đã kích hoạt)
 PHIEN = int(os.environ.get("TOOLBID_PHIEN", 0))         # 0 = Tool Bid mở bằng biểu tượng; 1, 2… = gói mở thêm
 CONG_GOC = 8900 if DEMO else 8800                      # phiên thêm số n chạy ở cổng CONG_GOC + n
 NG = NhieuGoi(DATA, PHIEN, os.environ.get("TOOLBID_TK", TK_CHINH), DEMO)
@@ -649,7 +667,7 @@ class BrowserWorker(threading.Thread):
         if gia_san <= 0:
             cap_nhat(error="Chưa có giá sàn.")
             return
-        r = Rules(gia_san=gia_san, so_buoc_giam=int(rules.get("so_buoc_giam", 1)),
+        r = _E().Rules(gia_san=gia_san, so_buoc_giam=int(rules.get("so_buoc_giam", 1)),
                   bat_dau_truoc_ket_thuc_giay=int(rules.get("bat_dau_truoc_ket_thuc_giay", 0)),
                   chot_cuoi_giay=int(rules.get("chot_cuoi_giay", 5)),
                   so_lan_bid_toi_da=int(rules.get("so_lan_bid_toi_da", 100)),
@@ -675,7 +693,7 @@ class BrowserWorker(threading.Thread):
         if rules.get("kieu") == "chot":
             # Mức chốt: xuống sát giá sàn nhất, hoặc thấp hơn giá thấp nhất đúng N bước. Con số tính lại tới sát giờ chốt.
             so_buoc = max(1, int(rules.get("chot_so_buoc") or 1)) if rules.get("muc_chot") == "buoc" else None
-            gia_chot = gia_theo_buoc(snap, r, so_buoc)
+            gia_chot = _E().gia_theo_buoc(snap, r, so_buoc)
             truoc = rules.get("truoc_gio_dong_giay")
             truoc = float(truoc) if truoc not in (None, "") else 0.5
             gio_dong = None
@@ -703,7 +721,7 @@ class BrowserWorker(threading.Thread):
             r.bat_dau_truoc_ket_thuc_giay, r.chot_cuoi_giay = 0, 0
         self.ma_phien, self.url_phien, self.bao_lac = info["ma"], mh.page.url, False
         self._ghi_nhan_da_chao(info["ma"], snap)
-        self.st, self.page_mh = State(), mh
+        self.st, self.page_mh = _E().State(), mh
         self.ph, self.mat_tu, self.khong_o_tu, self.dh_trang, self.loi_chao = None, None, None, None, 0
         self.lan_tai_cuoi, self.luc_xem_o, self.luc_mo_lai, self.dong_tay = -1e9, 0.0, -1e9, False
         self.het_uoc = time.monotonic() + snap.con_lai_giay
@@ -841,7 +859,7 @@ class BrowserWorker(threading.Thread):
             self.lech_tu = None
         if vua and time.monotonic() - vua[1] < 3 and hasattr(self.page_mh, "dong_hop_thanh_cong"):
             self.page_mh.dong_hop_thanh_cong()         # hộp chúc mừng của lần chào vừa rồi hiện muộn
-        d = quyet_dinh(snap, r, st, time.monotonic())
+        d = _E().quyet_dinh(snap, r, st, time.monotonic())
         if self.csv:
             self.csv.write(f"{datetime.now().isoformat(timespec='milliseconds')},{snap.con_lai_giay:.1f},"
                            f"{snap.gia_thap_nhat or ''},{snap.gia_cua_toi or ''},{snap.thu_hang or ''},"
@@ -1123,9 +1141,9 @@ class BrowserWorker(threading.Thread):
         """Giá chốt theo giá thấp nhất vừa đọc. Trả về True nếu con số đổi (ô giá, hộp xác nhận đang mở phải làm lại).
         sat_gio: hộp đã mở sẵn, giá cũ còn thấp hơn đúng một số nguyên bước thì giữ, khỏi mất thời gian làm lại."""
         c = self.chot
-        if sat_gio and c["gia"] and con_dung(c["gia"], snap, self.rules):
+        if sat_gio and c["gia"] and _E().con_dung(c["gia"], snap, self.rules):
             return False
-        moi = gia_theo_buoc(snap, self.rules, c["so_buoc"])
+        moi = _E().gia_theo_buoc(snap, self.rules, c["so_buoc"])
         if moi == c["gia"]:
             return False
         c["gia"], c["da_dien"], c["da_kiem_tra"] = moi, False, False
@@ -1312,7 +1330,7 @@ class BrowserWorker(threading.Thread):
                 if snap.thu_hang == 1 or vua and (snap.gia_cua_toi is None or snap.gia_cua_toi > vua):
                     time.sleep(0.01)               # đang thấp nhất, hoặc trang chưa kịp hiện giá vừa chào
                     continue
-                gia = gia_theo_buoc(snap, self.rules, c["so_buoc"])
+                gia = _E().gia_theo_buoc(snap, self.rules, c["so_buoc"])
                 if not gia:
                     ghi_log("Bị vượt sau khi chốt", f"giá thấp nhất {v(snap.gia_thap_nhat)} đ, thấp hơn 1 bước là dưới giá sàn", True)
                     return
@@ -1559,6 +1577,8 @@ class Handler(SimpleHTTPRequestHandler):
             cap_nhat(phan_tich=None)
         elif p == "/api/license/activate":
             ok, msg = LIC.activate(str(b.get("key", "")))
+            if ok:
+                nhan.nap_engine(force=True)   # có giấy phép mới → nạp lại lõi engine
             return self._json({"ok": ok, "message": msg, "license": ban_quyen()})
         elif p == "/api/license/refresh":
             LIC.refresh()
@@ -1740,6 +1760,19 @@ def dang_chay_san(port):
     return True
 
 
+def _dam_bao_engine():
+    """Nếu đã có giấy phép nhưng chưa nạp được engine (token cũ chưa có khóa),
+    hỏi lại máy chủ một lần để lấy token mới (có khóa) rồi nạp engine."""
+    try:
+        if nhan.nap_engine():
+            return
+        if LIC.payload():       # có giấy phép hợp lệ trên máy
+            LIC.refresh()       # lấy token mới kèm khóa giải mã engine
+            nhan.nap_engine(force=True)
+    except Exception:
+        pass
+
+
 def main():
     for o in (sys.stdout, sys.stderr):     # Windows: đầu ra có thể là bảng mã cp1252, in tiếng Việt sẽ làm chương trình dừng
         if o is not None and hasattr(o, "reconfigure"):
@@ -1753,6 +1786,7 @@ def main():
     NG.ghi_danh(port)
     WORKER.start()
     if not DEMO and PHIEN == 0:
+        threading.Thread(target=_dam_bao_engine, daemon=True).start()
         LIC.start_background(lambda: any(x.get("running") for x in NG.tong_hop()["phien"]))
     url = f"http://127.0.0.1:{port}/"
     print(f"Tool Bid {VERSION} đang chạy tại {url}  (đóng cửa sổ này để thoát)")
