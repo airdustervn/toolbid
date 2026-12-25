@@ -59,6 +59,7 @@ _JS_TRANG = "(ma) => {" + _VIS + r"""
     nut_dang_nhap: nut.some(e => /^(Đăng nhập|Login|Sign in)$/i.test(chu(e))),
     da_dang_nhap: /\bvn\d{9,10}(-\d+)?\b/i.test(t),
     cac_buoc: /Đơn dự thầu/.test(t) && /Xác định trọng số/.test(t),
+    loi_may_chu: t.length < 1500 && !/Đơn dự thầu/.test(t) && /\b50[0-4]\b|bad gateway|service unavailable|gateway time-?out|internal server error|hệ thống (đang )?(bận|quá tải|bảo trì|gián đoạn)|ERR_[A-Z_]+/i.test(document.title + ' ' + t),
     khong_co: /không tìm thấy|không có dữ liệu|không có kết quả|no data|no result/i.test(t),
     nut: [...new Set(nut.map(chu).filter(x => x && x.length < 40))].slice(0, 60) }; }"""
 
@@ -311,6 +312,13 @@ class MoGoi:
         except Exception:
             return None
 
+    @staticmethod
+    def _trang_trang(pg):
+        try:
+            return pg.evaluate("() => document.readyState === 'complete' && !(document.body && document.body.innerText.trim())")
+        except Exception:
+            return False
+
     def _cho_dang_nhap(self, pg):
         self.dua_len(pg)
         self.bao("can_ban", "Hãy đăng nhập tài khoản nhà thầu trong cửa sổ muasamcong (gồm captcha nếu có). Đăng nhập xong, Tool Bid tự làm tiếp.")
@@ -538,14 +546,54 @@ class MoGoi:
         self._chan_doan(f"{ma}: bấm Chào giá xong không vào được màn hình chào giá", self._dich)
         raise LoiMoGoi(f"Đã bấm Chào giá ở thông báo {ma} nhưng chưa vào được màn hình chào giá. Xem cửa sổ muasamcong.")
 
-    def _vao_tab(self, pg, ma, thu=False, truoc=None):
+    def phuc_hoi(self, ma, pg, url, con_lai):
+        """Bot đang chạy mà màn hình Chào giá hỏng (trắng trang, lỗi máy chủ, đứng hình, hết đăng nhập, tab bị đóng):
+        tải lại, vào lại tab Chào giá của đúng gói, làm tới khi được. Trả về tab. con_lai() → số giây còn lại của phiên.
+        Tab đã sang địa chỉ khác, hoặc đang ở bước khác của gói (người dùng có thể đang sửa trọng số) thì mở tab riêng, không giành tab đó."""
+        duong = lambda u: urllib.parse.urlparse(u).path
+
+        def tai_tai_cho(pg):
+            if not pg or pg.is_closed():
+                return False
+            t = self._trang(pg)
+            if pg.url.startswith(("chrome-error:", "about:blank")) or t.get("loi_may_chu"):
+                return True
+            return duong(pg.url) == duong(url) and not (t.get("cac_buoc") and self.man_hinh(pg, ma) is None)
+        lan, rieng = 0, None
+        while True:
+            lan += 1
+            if rieng and not rieng.is_closed():
+                pg = rieng
+            elif not tai_tai_cho(pg):
+                pg = rieng = self._tab_moi()
+            self.bao("dang", f"Đang tải lại trang chào giá{f' (lần {lan})' if lan > 1 else ''}…")
+            kq = "hong"
+            try:
+                if not self._cung_trang(url) or self._co_bot(pg):
+                    raise LoiMoGoi("không chuyển trang được ở tab này")
+                pg.goto(url, wait_until="commit", timeout=max(2000, min(8000, con_lai() * 500)))
+                kq = yield from self._vao_tab(pg, ma, thu=True, gap=lan)
+            except LoiMoGoi as e:
+                self.ghi(f"{ma}: tải lại lần {lan}: {e}")
+            except Exception as e:
+                self.ghi(f"{ma}: tải lại lần {lan}: {(str(e).splitlines() or [''])[0][:160]}")
+            if kq == "xong":
+                return pg
+            if kq == "dang_nhap":
+                yield from self._cho_dang_nhap(pg)
+                continue
+            yield min(0.3 * lan, 5.0)
+
+    def _vao_tab(self, pg, ma, thu=False, truoc=None, gap=0):
         """Chờ màn hình chào giá trực tuyến rồi chuyển sang tab Chào giá.
-        → 'xong' | 'can_ban' (Đơn dự thầu / trọng số chưa xong, hoặc có hộp thoại) | 'dang_nhap' | 'hong'."""
+        → 'xong' | 'can_ban' (Đơn dự thầu / trọng số chưa xong, hoặc có hộp thoại) | 'dang_nhap' | 'hong'.
+        gap: lần tải lại thứ mấy khi bot đang chạy (0: không phải). Cần vào lại nhanh; hỏng thì trả 'hong' để tải lại, không hỏi người dùng."""
         self._dich = pg
-        han = time.monotonic() + 25
+        han = time.monotonic() + (12 if gap else 25)
+        het_trang = time.monotonic() + 3 * gap       # tải xong mà vẫn trắng: tải lại sớm, mỗi lần kiên nhẫn hơn vì mạng có thể chậm
         lan_bam, luc_bam, thay_buoc, mk, hoi, khac = 0, 0.0, None, 0, 0, 0
         while time.monotonic() < han:
-            yield 0.5
+            yield 0.1 if gap else 0.5
             if truoc is not None:                       # màn hình chào giá có thể mở ở tab mới
                 self._dich = pg = self._tab_vua_mo(truoc) or pg
             if pg.is_closed():
@@ -555,11 +603,13 @@ class MoGoi:
             if mh:
                 return "xong"
             khac = khac + 1 if mh is False else 0
-            if khac >= 4:                               # màn hình chào giá của gói KHÁC: không nhận nhầm
+            if khac >= (15 if gap else 4):                               # màn hình chào giá của gói KHÁC: không nhận nhầm
                 return "hong"
             t = self._trang(pg, ma)
+            if gap and (t.get("loi_may_chu") or time.monotonic() > het_trang and self._trang_trang(pg)):
+                return "hong"
             mk = mk + 1 if t.get("mat_khau") else 0
-            if mk >= 4:                                 # trang đăng nhập đứng yên (không phải chuyển tiếp tự động)
+            if mk >= (15 if gap else 4):                                 # trang đăng nhập đứng yên (không phải chuyển tiếp tự động)
                 return "dang_nhap"
             hop = ManHinhMuaSamCong(pg, {}).hop_thoai()
             hoi = hoi + 1 if hop and hop["text"] and hop["text"] != getattr(self, "_hop_cu", None) else 0
@@ -570,14 +620,14 @@ class MoGoi:
             if not t.get("cac_buoc"):
                 continue
             thay_buoc = thay_buoc or time.monotonic()
-            if lan_bam < 2 and time.monotonic() - thay_buoc > 1 and time.monotonic() - luc_bam > 5:
+            if lan_bam < (6 if gap else 2) and time.monotonic() - thay_buoc > (0.2 if gap else 1) and time.monotonic() - luc_bam > (1.5 if gap else 5):
                 lan_bam, luc_bam = lan_bam + 1, time.monotonic()
                 try:
-                    if pg.evaluate(_JS_TAB) == "khoa":
+                    if pg.evaluate(_JS_TAB) == "khoa" and not gap:
                         lan_bam = 2
                 except Exception:
                     pass
-            if time.monotonic() - thay_buoc > 13 or (lan_bam == 2 and time.monotonic() - luc_bam > 4):
+            if not gap and time.monotonic() - thay_buoc > 13 or (not gap and lan_bam == 2 and time.monotonic() - luc_bam > 4):
                 if thu and not t.get("co_ma"):          # địa chỉ cũ mà trang không ghi mã gói: tìm lại cho chắc
                     return "hong"
                 self.dua_len(pg)

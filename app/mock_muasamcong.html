@@ -59,6 +59,7 @@
 </div>
 <div id="modal"><div class="box"><p id="msg"></p><button type="button" id="btn-dong">Đóng</button></div></div>
 <div id="xn" style="display:none;position:fixed;inset:0;background:#0005"><div class="box" style="background:#fff;width:380px;margin:22vh auto;padding:18px;border-radius:8px;text-align:center"><p id="xn-msg"></p><button type="button" id="btn-khong">Không</button> <button type="button" id="btn-co">Có</button></div></div>
+<div id="cho" style="display:none;position:fixed;inset:0;background:#000b;color:#fff;text-align:center;padding-top:45vh">Vui lòng chờ trong giây lát...</div>
 <div id="hist"><div class="box"><b>Lịch sử chào giá</b><table id="ls"></table><button type="button" id="btn-dong-ls">Đóng</button></div></div>
 <script>
 const q = new URLSearchParams(location.search);
@@ -90,7 +91,7 @@ function chao(ai, gia) {
   bids.push({ai, gia, t: now()}); return null;
 }
 function ve() {
-  const s = Math.ceil(leftTrang()), p = x => String(x).padStart(2, '0');
+  const s = (q.get('tron') === 'len' ? Math.ceil : Math.floor)(leftTrang()), p = x => String(x).padStart(2, '0');
   $('d').textContent = p(s / 86400 | 0); $('h').textContent = p(s % 86400 / 3600 | 0); $('m').textContent = p(s % 3600 / 60 | 0); $('s').textContent = p(s % 60);
   const r = rank(); $('low').textContent = r.length ? f(r[0].gia) : f(TRAN);
   $('upd').textContent = r.length ? new Date(r[0].t).toLocaleTimeString('vi-VN') : '-';
@@ -100,6 +101,14 @@ function ve() {
 }
 $('gia').addEventListener('input', () => { daKiemTra = null; $('tip').textContent = 'Nhấn "Enter" để kiểm tra đơn giá sau đó nhấn "Chào giá" để thực hiện chào giá'; });
 $('gia').addEventListener('keydown', e => { if (e.key === 'Enter') { daKiemTra = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, ''); $('tip').textContent = 'Đơn giá đã được kiểm tra: ' + f(daKiemTra / KL); } });
+// dt_luc=20.3,8.1,0.8: đối thủ hạ 1 bước đúng lúc còn chừng đó giây (đo tốc độ phản ứng). Trang thật báo giá mới cho mọi người ngay.
+window.__dt = [];
+for (const luc of (q.get('dt_luc') || '').split(',').filter(Boolean)) setTimeout(() => {
+  chao('Đối thủ nhanh', rank()[0].gia - BUOC); ve(); __dt.push({gia: rank()[0].gia, con_lai: +left().toFixed(3)}); }, end - now() - luc * 1000);
+// that=1: thêm các chi tiết thấy trên phiên thật – ô giá đổi thành "813.966.000,0" sau Enter, màn chờ khi gửi, trang nhiều phần tử.
+const THAT = q.get('that') === '1', NANG = +(q.get('nang') || 0);
+$('gia').addEventListener('keydown', e => { if (THAT && e.key === 'Enter') setTimeout(() => { $('gia').value = f(daKiemTra) + ',0'; $('gia').blur(); }, 12); });
+if (NANG) { const d = document.createElement('div'); d.innerHTML = Array.from({length: NANG / 5}, (_, i) => `<div><span>Hàng hóa ${i}</span><p><b>Đơn vị</b> <i>cái</i></p></div>`).join(''); document.body.append(d); }
 // Bot đối thủ: dt_bot=sat:0.4:250000000,phan:0:249000000 → loại "sat" chào khi còn 0,4 giây; "phan" hạ ngay khi bị vượt.
 for (const [i, b] of (q.get('dt_bot') || '').split(',').filter(Boolean).entries()) {
   const [loai, luc, san] = b.split(':'), ten = 'Bot ' + (i + 1), buoc = +(q.get('dt_buoc') || BUOC);
@@ -126,12 +135,13 @@ function gui() {
   if (matLanDau) { matLanDau = false; return; }
   const gia = +$('gia').value.replace(/,\d+$/, '').replace(/\D/g, '');
   const kt = daKiemTra === gia;
-  dangGui = true;
+  dangGui = true; if (THAT) $('cho').style.display = 'block';
   setTimeout(() => {      // hệ thống ghi nhận sau TRE ms, kiểm tra thời gian tại lúc ghi nhận
-    dangGui = false;
+    dangGui = false; $('cho').style.display = 'none';
     const loi = !kt ? 'Vui lòng nhấn Enter để kiểm tra đơn giá trước khi chào giá' : chao('Tôi', gia);
     $('msg').textContent = loi || `Chúc mừng bạn đã chào giá thành công! Giá của bạn hiện tại là ${f(gia)} VND. Thứ hạng hiện tại: ${String(hangCua('Tôi')).padStart(2, '0')}`;
-    $('modal').style.display = 'block'; if (!loi) $('gia').value = ''; ve();
+    if (!loi) $('gia').value = ''; ve();
+    setTimeout(() => $('modal').style.display = 'block', THAT ? 300 : 0);      // trang thật: giá của bạn đổi trước, hộp chúc mừng hiện sau
   }, TRE + Math.random() * JIT);
 };
 $('btn-dong').onclick = () => $('modal').style.display = 'none';

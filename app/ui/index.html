@@ -6,7 +6,7 @@
 <title>Tool Bid</title>
 <style>
 *{box-sizing:border-box;min-width:0}
-body{margin:0;font:15px/1.45 Archivo,"Segoe UI",system-ui,sans-serif;color:#111;background:#fff}
+body{margin:0;font:15px/1.45 Archivo,"Segoe UI",system-ui,sans-serif;color:#1a1a1a;background:#f4f5f7}
 a{color:#111;text-decoration:none}
 button,input,select{font:inherit}
 button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #e4002b;outline-offset:1px}
@@ -24,39 +24,47 @@ nav a.on{color:#fff;border-color:#e4002b;font-weight:700}
 h1{margin:0;font-size:32px;line-height:1.1;font-weight:800}
 h2{margin:0;font-size:21px;font-weight:800}
 .mut{color:#555}.small{font-size:13px}
-.rule{border-top:3px solid #111}
+.rule{border-top:0}
+.the{background:#fff;border:1px solid #e2e4e8;border-radius:12px;padding:18px 20px}
 .step{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #ddd}
 .badge{width:32px;height:32px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;background:#eee;color:#111}
-.badge.ok{background:#111;color:#fff}.badge.now{background:#e4002b;color:#fff}
-.btn{min-height:46px;padding:0 18px;border:2px solid #111;background:#fff;color:#111;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.badge.ok{background:#11703a;color:#fff}.badge.now{background:#e4002b;color:#fff}
+.btn{min-height:46px;padding:0 18px;border:1px solid #b9bdc5;border-radius:8px;background:#fff;color:#111;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .btn.red{background:#e4002b;border-color:#e4002b;color:#fff;font-weight:800}
 .btn.big{min-height:60px;font-size:20px;width:100%}
-.btn.inv{background:transparent;border-color:#fff;color:#fff}
+.btn:hover:not(:disabled){filter:brightness(.95)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
-.card{background:#f3f3f3;padding:16px 18px}
+.card{background:#fff;border:1px solid #e2e4e8;border-radius:12px;padding:16px 20px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .k{font-size:12px;color:#555}.v{font-weight:800;font-size:18px;white-space:nowrap}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:700}
-input.t{min-height:44px;padding:0 10px;border:1px solid #bbb;text-align:right;font-size:16px}
-input.floor{min-height:56px;font-size:28px;font-weight:800;padding:0 14px;border:2px solid #111;text-align:right}
-.opt{text-align:left;min-height:60px;padding:8px 12px;cursor:pointer;border:2px solid #111;background:#fff;color:#111}
-.opt.on{background:#111;color:#fff}.opt b{display:block}.opt span{font-size:12px}
-.preview{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:14px;background:#111;color:#fff;padding:12px 14px}
-.preview b.r{color:#ff3355}
-.pt{border:2px solid #111;padding:14px 16px}
+input.t{min-height:44px;padding:0 10px;border:1px solid #b9bdc5;border-radius:8px;text-align:right;font-size:16px}
+input.floor{min-height:56px;font-size:28px;font-weight:800;padding:0 14px;border:2px solid #1a1a1a;border-radius:8px;text-align:right}
+.opt{text-align:left;min-height:60px;padding:10px 12px;cursor:pointer;border:2px solid #d5d8de;border-radius:10px;background:#fff;color:#111}
+.opt:hover{border-color:#8a8f99}.opt.on{border-color:#e4002b;background:#fff3f5}.opt b{display:block}.opt span{font-size:13px;color:#555}
+.preview{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:14px;background:#eef1f5;border-radius:10px;padding:12px 14px}
+.preview b.r{color:#c00024}
+.pt{border:1px solid #e2e4e8;border-radius:10px;padding:12px 14px}
 .pt .big{font-size:26px;font-weight:800;color:#e4002b;white-space:nowrap}
 .warn{color:#a0001c;font-weight:700;font-size:14px}
-.err{background:#fde8ea;color:#a0001c;padding:10px 14px;font-weight:700;display:none}
-.run{background:#111;color:#fff;padding:22px 24px}
-.act{font-size:clamp(24px,3vw,36px);font-weight:800;margin-top:12px}
-.clock{font-size:clamp(46px,6vw,74px);line-height:1;font-weight:800;color:#ff3355;font-variant-numeric:tabular-nums}
-.stat{padding:12px 12px 0 0}.stat .k{color:#bdbdbd}.stat .v{font-size:26px}
+.err{background:#fde8ea;color:#a0001c;padding:12px 24px;font-weight:700;display:none}
+/* bot đang chạy: màu nền nói ngay tình trạng – xanh: đang dẫn, cam: đang chào / bị vượt, đỏ: cần bạn xem, xám: đã xong */
+.run{padding:20px 24px 0;display:flex;flex-direction:column;gap:14px}
+.tt{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 28px;border-radius:14px;padding:18px 22px;color:#fff;background:#4a505c}
+.tt>div:first-child{flex:1 1 260px}
+.tt.xanh{background:#11703a}.tt.cam{background:#9a5200}.tt.do{background:#b8001f}
+.act{font-size:clamp(24px,3vw,36px);line-height:1.15;font-weight:800}
+.clock{font-size:clamp(44px,6vw,68px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.so{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stat{background:#fff;border:1px solid #e2e4e8;border-radius:12px;padding:12px 16px}
+.stat .k{font-size:14px}.stat .v{font-size:26px;font-variant-numeric:tabular-nums}.stat .v small{font-size:15px;font-weight:700;color:#555}
+.stat .p{font-size:13px;color:#555;min-height:19px}
 .log div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid #e3e3e3;font-size:14px}
-.log time{color:#555;font-variant-numeric:tabular-nums}.log .r{color:#e4002b}
+.log time{color:#555;font-variant-numeric:tabular-nums}.log .r{color:#c00024}.log .ok{color:#11703a}
 .chk{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid #e3e3e3;font-size:14px}
-.chk i{width:22px;height:22px;flex:none;border-radius:50%;background:#111;color:#fff;font-style:normal;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.chk i{width:22px;height:22px;flex:none;border-radius:50%;background:#11703a;color:#fff;font-style:normal;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .chk i.w{background:#b26b00}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;border-bottom:3px solid #111;padding:8px 8px 8px 0}
@@ -66,15 +74,15 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
 .setup aside{flex:1 1 280px;max-width:360px;background:#111;color:#fff;padding:28px 24px;display:flex;flex-direction:column;gap:6px}
 .setup aside button{width:100%;text-align:left;min-height:50px;padding:8px 14px;border:0;background:transparent;color:#fff;font-weight:700;cursor:pointer}
 .setup aside button.on{background:#e4002b}
-.setup main{flex:999 1 520px;padding:36px clamp(20px,4vw,56px)}
+.setup{background:#fff}.setup main{flex:999 1 520px;padding:36px clamp(20px,4vw,56px)}
 .pane{display:none;flex-direction:column;gap:16px;max-width:640px}.pane.on{display:flex}
-#oBar{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;padding:10px 24px;background:#f3f3f3;border-bottom:1px solid #ddd}
-.o{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;width:236px;padding:8px 12px;border:2px solid #ccc;background:#fff;color:#111;cursor:pointer;font-size:13px}
+#oBar{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;padding:10px 24px;background:#fff;border-bottom:1px solid #e2e4e8}
+.o{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;width:236px;padding:8px 12px;border:2px solid #d5d8de;border-radius:10px;background:#fff;color:#111;cursor:pointer;font-size:13px}
 .o.on{border-color:#111}.o.trung{border-color:#e4002b}
 .o b,.o span.d{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .o .top{display:flex;gap:7px;align-items:center;width:100%;font-size:14px}
 #oThem{padding:16px 24px;border-bottom:1px solid #ddd;background:#fff}
-@media(max-width:700px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}.wrap{padding:16px;gap:16px}.run{padding:14px 16px 0}header{padding:4px 16px;gap:4px 12px}nav a{padding:10px 8px;border-width:3px}#oBar{padding:10px 16px}#licChip{margin-left:0!important}}
 </style>
 </head>
 <body>
@@ -94,7 +102,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
   <h2>Thêm gói thầu</h2>
   <div class="small mut" style="margin:4px 0 12px;max-width:760px">Mỗi gói có bot, giá sàn và nhật ký riêng, chạy cùng lúc với các gói khác. Mỗi tài khoản có một cửa sổ muasamcong và đăng nhập riêng. Mỗi gói chỉ một tài khoản được chào: Tool Bid luôn chặn tài khoản thứ hai để tránh rủi ro thông thầu.</div>
   <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
-    <label class="f">Tài khoản<select id="oTk" style="min-height:44px;min-width:240px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
+    <label class="f">Tài khoản<select id="oTk" style="border-radius:8px;background:#fff;min-height:44px;min-width:240px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
     <label class="f" id="oTenF">Tên tài khoản mới<input autocomplete="off" class="t" id="oTen" style="text-align:left" placeholder="vd Công ty B" maxlength="40"></label>
     <label class="f">Mã TBMT (Tool Bid tự mở gói, có thể bỏ trống)<input autocomplete="off" class="t" id="oMa" style="text-align:left" placeholder="vd IB2600012345"></label>
     <button type="button" class="btn red" id="oThemOk">Thêm</button><button type="button" class="btn" id="oThemHuy">Đóng</button>
@@ -123,7 +131,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn red" id="actB">Kích hoạt</button><button type="button" class="btn" id="refB">Kiểm tra lại với máy chủ</button><span class="small" id="actMsg"></span></div>
       <label class="f">Tên tài khoản muasamcong của phiên này (để phân biệt khi dùng nhiều tài khoản)<input autocomplete="off" class="t" id="tkTen" style="text-align:left" maxlength="40"></label>
       <label class="f">Tên doanh nghiệp (hiện trên báo cáo phiên)<input autocomplete="off" class="t" id="cty" style="text-align:left"></label>
-      <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="reqPt" style="width:20px;height:20px;accent-color:#e4002b"> Bắt buộc tải file phân tích giá trước khi bật bot (không bắt buộc: bỏ trống thì bot chạy theo giá sàn bạn nhập)</label>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="reqPt" style="width:20px;height:20px;flex:none;accent-color:#e4002b"> Bắt buộc tải file phân tích giá trước khi bật bot (không bắt buộc: bỏ trống thì bot chạy theo giá sàn bạn nhập)</label>
       <button type="button" class="btn" style="align-self:flex-start" id="go2">Tiếp tục</button>
     </div>
     <div class="pane" id="p2">
@@ -147,8 +155,13 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
 <section class="screen" id="s-prep"><div class="wrap">
   <div class="col">
     <div><h1>Chuẩn bị phiên</h1><div class="mut">Làm các bước trong cửa sổ muasamcong của Tool Bid.</div></div>
-    <div class="rule" id="steps"></div>
-    <div id="moBox" style="margin-top:-18px;padding:0 0 14px 46px;border-bottom:1px solid #ddd">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      <button type="button" class="btn" id="openB">Mở cửa sổ muasamcong</button>
+      <span class="small mut">Đăng nhập và ký số do bạn tự làm. Tool Bid không lưu mật khẩu hay mã PIN.</span>
+    </div>
+    <div class="card" id="pkg"></div>
+    <div class="the" style="padding-top:6px"><div id="steps"></div>
+    <div id="moBox" style="padding:0 0 8px 46px">
       <div id="step6" style="margin-left:-46px"></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         <input autocomplete="off" class="t" id="moMa" aria-label="Mã TBMT" style="text-align:left;flex:1 1 200px" placeholder="vd IB2600012345">
@@ -164,16 +177,16 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px">
           <button type="button" class="btn" id="timB" style="min-height:44px">Tìm gói</button>
-          <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="timHan" checked style="width:20px;height:20px;accent-color:#e4002b"> Chỉ gói chưa đóng</label>
+          <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="timHan" checked style="width:20px;height:20px;flex:none;accent-color:#e4002b"> Chỉ gói chưa đóng</label>
         </div>
       </details>
       <div id="viecBox" role="status" style="display:none;margin-top:10px;padding:10px 12px;background:#fff;border-left:4px solid #111;font-size:14px"><span id="viecChu"></span> <button type="button" id="viecHuy" style="border:0;background:none;padding:6px;text-decoration:underline;cursor:pointer">Dừng</button></div>
       <div id="timDs" style="max-height:420px;overflow:auto"></div>
-    </div>
+    </div></div>
     <div class="card" id="giamBox">
       <div style="font-weight:800;font-size:16px">Giảm giá theo gói thầu</div>
       <div class="small mut">Bạn tự nhập cho từng gói. Tool Bid tự chọn gói đang mở trên muasamcong, hoặc bạn chọn/thêm gói khác để nhập trước.</div>
-      <label class="f" style="margin-top:10px">Gói thầu<select id="giamChon" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
+      <label class="f" style="margin-top:10px">Gói thầu<select id="giamChon" style="border-radius:8px;background:#fff;min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"></select></label>
       <div class="g2" style="margin-top:8px;gap:8px">
         <label class="f" style="font-weight:400">Mã gói (số TBMT)<input autocomplete="off" class="t" id="giamMaIn" style="text-align:left" placeholder="vd IB2600012345"></label>
         <label class="f" style="font-weight:400">Tên gói<input autocomplete="off" class="t" id="giamTen" style="text-align:left" placeholder="không bắt buộc"></label>
@@ -181,42 +194,37 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       <div class="small" style="font-weight:700;margin-top:10px">Mức giảm giá</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px">
         <input autocomplete="off" class="t" id="giamGt" inputmode="decimal" placeholder="0" style="width:150px">
-        <select id="giamKieu" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px"><option value="pt">% (tỷ lệ)</option><option value="tien">đồng</option></select>
+        <select id="giamKieu" style="border-radius:8px;background:#fff;min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px"><option value="pt">% (tỷ lệ)</option><option value="tien">đồng</option></select>
         <button type="button" class="btn" id="giamLuu" style="min-height:44px">Lưu</button>
         <button type="button" class="btn" id="giamBo" style="min-height:44px">Không giảm</button>
         <button type="button" class="btn" id="giamXoa" style="min-height:44px">Xóa gói</button>
       </div>
       <div class="g2" style="margin-top:10px;gap:8px">
-        <label class="f" style="font-weight:400">Giá sàn của gói (đồng) · cùng một số với ô Giá sàn của bot<input autocomplete="off" class="t" id="giamSan" inputmode="numeric" placeholder="vd 251.000.000"></label>
+        <label class="f" style="font-weight:400">Giá sàn (cùng số với ô của bot)<input autocomplete="off" class="t" id="giamSan" inputmode="numeric" placeholder="vd 251.000.000"></label>
         <label class="f" style="font-weight:400">Bước giảm mỗi lần (đồng)<input autocomplete="off" class="t" id="giamBuoc" inputmode="numeric" placeholder="để trống = 1 bước của phiên"></label>
       </div>
       <div class="small mut" id="giamMsg" style="margin-top:6px"></div>
-      <label style="display:flex;gap:10px;align-items:center;font-size:14px;margin-top:8px"><input type="checkbox" id="giamTuDY" style="width:20px;height:20px;accent-color:#e4002b"> Tự bấm Đồng ý khi muasamcong hỏi xác nhận giảm giá (chỉ hộp thoại nói về giảm giá, không bấm nộp hay ký số)</label>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;margin-top:8px"><input type="checkbox" id="giamTuDY" style="width:20px;height:20px;flex:none;accent-color:#e4002b"> Tự bấm Đồng ý khi muasamcong hỏi xác nhận giảm giá (chỉ hộp thoại nói về giảm giá, không bấm nộp hay ký số)</label>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
-      <button type="button" class="btn" id="openB">Mở cửa sổ muasamcong</button>
-      <span class="small mut">Đăng nhập và ký số do bạn tự làm. Tool Bid không lưu mật khẩu hay mã PIN.</span>
-    </div>
-    <div class="card" id="pkg"></div>
   </div>
-  <div class="col rule" style="padding-top:14px;gap:16px">
-    <h2>Quy luật cho phiên này</h2>
+  <div class="col the" style="gap:18px">
+    <h2>Cài đặt bot cho gói này</h2>
+    <label class="f">Giá sàn (đồng) <span class="small mut" style="font-weight:400">Bot không bao giờ chào thấp hơn số này. Tự lưu cho gói đang mở.</span><input autocomplete="off" class="floor" id="floor" inputmode="numeric" placeholder="Nhập giá thấp nhất chấp nhận"></label>
+    <div class="preview" id="pv"></div>
+    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Ai bấm chào giá</div><div class="g2" id="modes"></div></div>
+    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Khi nào bot chạy</div><div class="g3" id="wins"></div><div class="small mut" id="winHint" style="margin-top:6px"></div>
+      <div id="chotBox" style="margin-top:10px"><label class="f">Mức giá chốt<select id="mucChot" style="border-radius:8px;background:#fff;min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"><option value="san">Xuống sát giá sàn nhất, vẫn đúng bước giảm</option><option value="buoc">Thấp hơn giá thấp nhất đúng N bước</option></select></label>
+        <label class="f" id="soBuocF" style="margin-top:8px">Số bước (N)<input autocomplete="off" class="t" id="soBuocChot" inputmode="numeric" value="1" style="max-width:120px"></label></div></div>
     <div class="pt" id="ptBox">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
-        <b style="font-size:16px">Phân tích giá (Excel)</b>
+        <b style="font-size:16px">Phân tích giá bằng Excel <span class="small mut" style="font-weight:400">không bắt buộc</span></b>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn" href="/mau_phan_tich_gia.xlsx" download="Mau_phan_tich_gia_ToolBid.xlsx" style="min-height:40px">Tải file mẫu</a>
-          <label class="btn red" style="min-height:40px">Chọn file Excel<input type="file" id="ptFile" accept=".xlsx" style="display:none"></label>
+          <label class="btn" style="min-height:40px">Chọn file Excel<input type="file" id="ptFile" accept=".xlsx" style="display:none"></label>
         </div>
       </div>
       <div id="ptBody" class="small mut" style="margin-top:8px">Điền giá vốn, chi phí, thuế và mức lãi tối thiểu vào file mẫu rồi tải lên. Tool Bid tính giá thấp nhất còn lãi và không bao giờ chào thấp hơn.</div>
     </div>
-    <label class="f">Giá sàn (đồng) <span class="small mut" style="font-weight:400">· giá thấp nhất bot được chào, tự lưu cho gói đang mở (cùng số với ô Giá sàn của gói bên trái)</span><input autocomplete="off" class="floor" id="floor" inputmode="numeric" placeholder="Nhập giá thấp nhất chấp nhận"></label>
-    <div class="preview" id="pv"></div>
-    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Chế độ</div><div class="g2" id="modes"></div></div>
-    <div><div style="font-size:14px;font-weight:700;margin-bottom:6px">Khi nào bot chạy</div><div class="g3" id="wins"></div><div class="small mut" id="winHint" style="margin-top:6px"></div>
-      <div id="chotBox" style="margin-top:10px"><label class="f">Mức giá chốt<select id="mucChot" style="min-height:44px;padding:0 8px;border:1px solid #bbb;font-size:15px;font-weight:400"><option value="san">Xuống sát giá sàn nhất, vẫn đúng bước giảm</option><option value="buoc">Thấp hơn giá thấp nhất đúng N bước</option></select></label>
-        <label class="f" id="soBuocF" style="margin-top:8px">Số bước (N)<input autocomplete="off" class="t" id="soBuocChot" inputmode="numeric" value="1" style="max-width:120px"></label></div></div>
     <details><summary style="cursor:pointer;font-weight:700;min-height:32px">Tùy chọn nâng cao</summary>
       <div class="g3" style="margin-top:8px">
         <label class="f" style="font-weight:400">Giảm mỗi lần (bước)<input autocomplete="off" class="t" id="kStep" value="1"></label>
@@ -228,7 +236,8 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
         <label class="f" style="font-weight:400">Giờ đóng phiên (không bắt buộc)<input autocomplete="off" class="t" id="gioDong" placeholder="vd 10:00:00" title="Nhập nếu biết chính xác, bot sẽ canh theo giờ máy chủ muasamcong"><span class="warn" id="gioDongLoi" style="font-weight:400"></span></label>
       </div></details>
     <button type="button" class="btn red big" id="startB" disabled>Bật bot cho phiên này</button>
-    <label style="display:flex;gap:10px;align-items:center;font-size:15px;font-weight:700"><input type="checkbox" id="tuBamCo" style="width:22px;height:22px;accent-color:#e4002b"> Tự bấm “Có” khi muasamcong hỏi “Bạn có xác nhận chào giá…?” <span class="small mut" style="font-weight:400">(chỉ bấm khi số tiền trong hộp đúng giá bot định chào; sai thì bấm “Không”)</span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="tuBamCo" style="width:22px;height:22px;flex:none;accent-color:#e4002b"><span><b>Tự bấm “Có” khi muasamcong hỏi xác nhận chào giá</b><span class="small mut" style="display:block">Chỉ bấm khi số tiền trong hộp đúng giá bot định chào, sai thì bấm “Không”.</span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="tuTaiLai" style="width:22px;height:22px;flex:none;accent-color:#e4002b"><span><b>Tự tải lại khi muasamcong bị lỗi</b><span class="small mut" style="display:block">Trang trắng, đứng hình hay mất ô giá: Tool Bid tải lại, vào lại đúng gói rồi điền giá tiếp. Nếu phải đăng nhập lại, Tool Bid báo để bạn đăng nhập.</span></span></label>
     <div class="small mut" id="startHint"></div>
     <div class="card" id="sanXacNhan" style="display:none;border-left:4px solid #e4002b"></div>
   </div>
@@ -237,28 +246,29 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
 <!-- ===== BOT ĐANG CHẠY ===== -->
 <section class="screen" id="s-run">
   <div class="run">
-    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start">
-      <div><div class="small" style="color:#bdbdbd" id="rMeta"></div><h1 style="font-size:28px" id="rTitle"></h1>
-        <div class="act" id="rAct"></div><div style="color:#bdbdbd;font-size:14px" id="rWhy"></div></div>
-      <div style="text-align:right"><div class="small" style="color:#bdbdbd">Thời gian còn lại</div><div class="clock" id="rClock">--:--:--</div></div>
+    <div><div class="small mut" id="rMeta"></div><div style="font-size:18px;font-weight:700;line-height:1.3" id="rTitle"></div></div>
+    <div class="tt" id="rTt">
+      <div role="status"><div class="act" id="rAct"></div><div style="margin-top:4px" id="rWhy"></div></div>
+      <div><div class="small">Thời gian còn lại</div><div class="clock" id="rClock">--:--:--</div></div>
     </div>
-    <div class="g4" style="border-top:1px solid #444;margin-top:18px">
-      <div class="stat"><div class="k">Hạng</div><div class="v" style="font-size:40px;color:#ff3355" id="rRank">–</div></div>
-      <div class="stat"><div class="k">Giá của bạn</div><div class="v" id="rMine">–</div></div>
-      <div class="stat"><div class="k">Giá thấp nhất</div><div class="v" id="rLow">–</div></div>
-      <div class="stat"><div class="k">Giá sàn · còn hạ được</div><div class="v" id="rFloor">–</div></div>
+    <div class="so">
+      <div class="stat"><div class="k">Hạng của bạn</div><div class="v" id="rRank">–</div><div class="p" id="rRankP"></div></div>
+      <div class="stat"><div class="k">Giá của bạn</div><div class="v" id="rMine">–</div><div class="p" id="rMineP"></div></div>
+      <div class="stat"><div class="k">Giá thấp nhất hiện tại</div><div class="v" id="rLow">–</div><div class="p" id="rLowP"></div></div>
+      <div class="stat"><div class="k">Giá sàn</div><div class="v" id="rFloor">–</div><div class="p" id="rFloorP"></div></div>
     </div>
-    <div id="rLai" style="margin-top:10px;font-size:15px;color:#d6d6d6"></div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px">
+    <div id="rLai"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px">
       <button type="button" class="btn red" id="stopB">Dừng khẩn cấp</button>
-      <button type="button" class="btn inv" id="modeB">Chuyển sang đề xuất</button>
-      <button type="button" class="btn inv" id="showB">Hiện cửa sổ muasamcong</button>
-      <a class="btn inv" href="#history" id="toRes" style="display:none">Xem kết quả</a>
+      <button type="button" class="btn" id="modeB">Chuyển sang đề xuất</button>
+      <button type="button" class="btn" id="taiLaiB" title="Tải lại trang chào giá rồi vào lại đúng gói. Còn dưới 15 giây thì không tải lại.">Tải lại trang chào giá</button>
+      <button type="button" class="btn" id="showB">Hiện cửa sổ muasamcong</button>
+      <a class="btn" href="#history" id="toRes" style="display:none">Xem kết quả</a>
     </div>
   </div>
   <div class="wrap">
-    <section style="flex:2 1 520px"><h2 style="margin-bottom:8px">Nhật ký phiên</h2><div class="rule log" id="rLog"></div></section>
-    <section style="flex:1 1 280px"><h2 style="margin-bottom:8px">Kiểm tra an toàn</h2><div class="rule" id="rChecks"></div></section>
+    <section class="the" style="flex:2 1 420px"><h2 style="margin-bottom:8px">Nhật ký phiên</h2><div class="rule log" id="rLog"></div></section>
+    <section class="the" style="flex:1 1 280px"><h2 style="margin-bottom:8px">Kiểm tra an toàn</h2><div class="rule" id="rChecks"></div></section>
   </div>
 </section>
 
@@ -279,7 +289,7 @@ const $ = id => document.getElementById(id);
 const f = n => n == null || n === '' ? '–' : Number(n).toLocaleString('vi-VN');
 const num = s => +String(s).replace(/\D/g, '') || 0;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const hms = s => { if (s == null) return '--:--:--'; s = Math.max(0, Math.ceil(s)); const p = x => String(x).padStart(2, '0');
+const hms = s => { if (s == null) return '--:--:--'; s = Math.max(0, Math.floor(s)); const p = x => String(x).padStart(2, '0');
   const d = Math.floor(s / 86400); return (d ? d + ' ngày ' : '') + p(Math.floor(s % 86400 / 3600)) + ':' + p(Math.floor(s % 3600 / 60)) + ':' + p(s % 60); };
 const api = async (path, body) => { const r = await fetch('/api/' + path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); return r.json(); };
 let S = null, ui = {mode: 'tu_dong', win: '', muc: 'san', soBuocChot: 1, manual: [false, false, false], giam: {}}, recv = 0;
@@ -407,7 +417,7 @@ function napCheDo(ma) { const g = giamCua(ma) || {}; CHE_DO.forEach(k => { if (g
 opts('modes', MODES, 'mode'); opts('wins', WINS, 'win');
 function winHint() { $('chotBox').style.display = ui.win === 'chot' ? '' : 'none'; $('winHint').textContent = !ui.win ? 'Chọn một kiểu cho gói này.' : ui.win === 'chot'
   ? 'Bot không lộ giá suốt phiên, tự đồng bộ giờ với máy chủ muasamcong. Còn 10 giây thì điền sẵn, đọc lại giá thấp nhất tới sát giờ, rồi gửi để hệ thống nhận trong 1 giây cuối. Ai thấp nhất lúc đóng thì thắng.'
-  : 'Mỗi khi bị vượt, bot đọc giá thấp nhất trên trang rồi chào thấp hơn đúng bước đã nhập, dù đối thủ hạ bao nhiêu. 3 giây cuối bot đọc liên tục để chào lại nhanh nhất.'; }
+  : 'Mỗi khi bị vượt, bot đọc giá thấp nhất trên trang rồi chào thấp hơn đúng bước đã nhập, dù đối thủ hạ bao nhiêu. Bot canh trang tới hết giây cuối cùng.'; }
 document.getElementById('wins').addEventListener('click', () => setTimeout(winHint, 0));
 $('mucChot').onchange = () => { ui.muc = $('mucChot').value; nhoCheDo(); renderPrep(); };
 $('soBuocChot').oninput = () => { ui.soBuocChot = Math.max(1, num($('soBuocChot').value) || 1); nhoCheDo(); renderPrep(); };
@@ -498,6 +508,7 @@ $('giamXoa').onclick = () => { const sel = ui.giamSel; if (!sel || sel === MOI |
   delete ui.giam[sel]; ui.giamSel = maGoi() || MOI; saveUi(); giamBox.sel = null; renderPrep(); };
 $('giamChon').onchange = () => { ui.giamSel = $('giamChon').value; saveUi(); renderPrep(); };
 $('tuBamCo').onchange = () => api('settings', {tu_bam_co: $('tuBamCo').checked});
+$('tuTaiLai').onchange = () => api('settings', {tu_tai_lai: $('tuTaiLai').checked});
 $('giamTuDY').onchange = () => api('settings', {tu_dong_y_giam_gia: $('giamTuDY').checked});
 function giamBox() {
   const dm = maGoi();
@@ -591,7 +602,7 @@ function renderPrep() {
   const d = S && S.detected, b = S ? S.browser : 'dong';
   const g0 = giamBox(); doiGoi(maGoi()); const gg = g0 && g0.gt != null ? g0 : null;
   const st = [
-    [b === 'mo' || !!d, 'Mở cửa sổ muasamcong của Tool Bid', b === 'dang_mo' ? 'Đang mở…' : b === 'mo' ? 'Cửa sổ đang mở' : 'Bấm nút bên dưới', false],
+    [b === 'mo' || !!d, 'Mở cửa sổ muasamcong của Tool Bid', b === 'dang_mo' ? 'Đang mở…' : b === 'mo' ? 'Cửa sổ đang mở' : 'Bấm nút Mở cửa sổ muasamcong ở trên', false],
     [ui.manual[0] || !!d, 'Đăng nhập tài khoản nhà thầu', 'Bạn tự đăng nhập. Bấm vào ô số để đánh dấu đã xong', 0],
     [!!gg, 'Giảm giá cho gói này', gg ? 'Đã nhập: ' + giamTxt(gg) + '. Nhớ điền đúng số này vào Đơn dự thầu' : 'Bạn tự nhập ở ô bên dưới, lưu riêng cho từng gói', false],
     [ui.manual[1] || !!d, 'Đơn dự thầu: cam kết và ký số', 'Bạn nhập PIN chứng thư trên trình ký số' + (gg && gg.gt > 0 ? ' · kiểm tra giảm giá ' + giamTxt(gg).replace('giảm ', '') : ''), 1],
@@ -669,22 +680,29 @@ $('startB').onclick = async () => {
 // ---------- đang chạy ----------
 $('stopB').onclick = () => api('stop', {});
 $('modeB').onclick = () => api('mode', {mode: S.mode === 'tu_dong' ? 'de_xuat' : 'tu_dong'});
+$('taiLaiB').onclick = () => api('tai_lai', {});
 $('showB').onclick = () => api('browser/open', {});
 function renderRun() {
   const d = S.detected || {}, ph = S.phien || {}, r = S.rules || {};
   $('rMeta').textContent = `${S.tai_khoan || ''} · ${ph.ma || d.ma || ''} · chế độ ${S.mode === 'tu_dong' ? 'tự động' : 'đề xuất'}`;
   $('rTitle').textContent = ph.tieu_de || d.tieu_de || 'Phiên chào giá';
-  $('rAct').textContent = S.act || '–'; $('rWhy').textContent = S.why || '';
+  $('rAct').textContent = S.act || '–'; $('rWhy').textContent = S.why && S.why !== 'Đang hạng 1' ? S.why : d.hang === 1 && S.running ? 'Bị vượt là bot chào lại ngay' : '';
+  if (S.running && d.hang === 1 && S.mode !== 'tu_dong') $('rWhy').textContent = 'Bị vượt thì bot báo, bạn bấm chào';
+  $('rTt').className = 'tt ' + (!S.running ? (d.hang === 1 ? 'xanh' : '') : S.dot === 'do' ? 'do' : S.dot === 'cam' || (d.hang > 1 && !/^Im lặng/.test(S.act)) ? 'cam' : S.dot === 'xanh' ? 'xanh' : '');
   const left = d.con_lai != null ? d.con_lai - (Date.now() / 1000 - d.luc) : null;
   $('rClock').textContent = S.running ? hms(left) : '00:00:00';
-  $('rRank').textContent = d.hang ?? '–'; $('rMine').textContent = f(d.gia_cua_toi); $('rLow').textContent = f(d.gia_thap_nhat);
-  if (r.gia_san && d.buoc_gia) { const ref = d.gia_cua_toi ?? d.gia_tran; $('rFloor').textContent = `${f(r.gia_san)} · ${Math.max(0, Math.floor((ref - r.gia_san) / d.buoc_gia))} bước`; }
+  const dong = n => n == null ? '–' : `${f(n)} <small>đ</small>`, cl = d.gia_cua_toi && d.gia_thap_nhat ? d.gia_cua_toi - d.gia_thap_nhat : 0;
+  $('rRank').textContent = d.hang ?? '–'; $('rRankP').textContent = d.hang === 1 ? 'Bạn đang thấp nhất' : d.hang ? 'Đang có người thấp hơn' : 'Chưa chào giá';
+  $('rMine').innerHTML = dong(d.gia_cua_toi); $('rMineP').textContent = S.n_bid ? `Bot đã bấm chào ${S.n_bid} lần` : '';
+  $('rLow').innerHTML = dong(d.gia_thap_nhat); $('rLowP').textContent = cl > 0 ? `Thấp hơn giá của bạn ${f(cl)} đ` : d.hang === 1 ? 'Là giá của bạn' : '';
+  $('rFloor').innerHTML = dong(r.gia_san);
+  if (r.gia_san && d.buoc_gia) { const ref = d.gia_cua_toi ?? d.gia_tran, con = Math.max(0, ref - r.gia_san); $('rFloorP').textContent = con ? `Còn hạ được ${f(con)} đ (${Math.floor(con / d.buoc_gia)} bước)` : 'Đã tới giá sàn'; }
   const phPt = (S.phien || {}).phan_tich;
-  $('rLai').innerHTML = phPt ? (S.lai ? `Nếu trúng ở giá của bạn: lãi <b style="color:#fff">${f(S.lai.lai)} đ (${(S.lai.ty_le * 100).toFixed(1).replace('.', ',')}% trên giá chưa VAT)</b> · giá thấp nhất còn lãi ${f(phPt.gia_san_co_lai)} đ` : `Giá thấp nhất còn lãi: ${f(phPt.gia_san_co_lai)} đ`) : 'Phiên này chạy không có file phân tích giá.';
+  $('rLai').innerHTML = phPt ? (S.lai ? `Nếu trúng ở giá của bạn: lãi <b>${f(S.lai.lai)} đ (${(S.lai.ty_le * 100).toFixed(1).replace('.', ',')}% trên giá chưa VAT)</b> · giá thấp nhất còn lãi ${f(phPt.gia_san_co_lai)} đ` : `Giá thấp nhất còn lãi: ${f(phPt.gia_san_co_lai)} đ`) : '';
   $('modeB').textContent = S.mode === 'tu_dong' ? 'Chuyển sang đề xuất' : 'Bật lại tự động';
-  $('stopB').style.display = S.running ? '' : 'none'; $('modeB').style.display = S.running ? '' : 'none';
+  $('stopB').style.display = S.running ? '' : 'none'; $('modeB').style.display = $('taiLaiB').style.display = S.running ? '' : 'none';
   $('toRes').style.display = S.running ? 'none' : '';
-  $('rLog').innerHTML = S.log.map(l => `<div><time>${esc(l.t)}</time><span><b class="${l.do ? 'r' : ''}">${esc(l.h)}</b> ${esc(l.b)}</span></div>`).join('') || '<div><time></time><span class="mut">Chưa có hoạt động</span></div>';
+  $('rLog').innerHTML = S.log.map(l => `<div><time>${esc(l.t)}</time><span><b class="${l.do ? 'r' : /^(Chào|Chốt) \d/.test(l.h) ? 'ok' : ''}">${esc(l.h)}</b> ${esc(l.b)}</span></div>`).join('') || '<div><time></time><span class="mut">Chưa có hoạt động</span></div>';
   const fresh = d.luc && Date.now() / 1000 - d.luc < 8;
   const c = [[S.browser === 'mo' && fresh, 'Màn hình Chào giá', fresh ? 'Đang đọc được, cập nhật mỗi giây' : 'Không đọc được: kiểm tra cửa sổ muasamcong'],
     [recv > Date.now() - 3000, 'Tool Bid hoạt động', 'Giao diện nhận dữ liệu bình thường'],
@@ -699,10 +717,10 @@ async function loadHistory() {
   const h = await api('history');
   const last = h[0];
   $('hLast').innerHTML = last ? `<div class="small mut">Phiên gần nhất · kết thúc ${esc(String(last.ket_thuc || '').replace('T', ' '))} · ${esc(last.ma)}</div>
-    <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;margin-top:6px"><div style="font-size:clamp(44px,6vw,72px);line-height:1;font-weight:800;color:${last.hang === 1 ? '#e4002b' : '#111'}">${last.hang ? 'Hạng ' + esc(last.hang) : 'Chưa có hạng'}</div><div style="font-size:32px;font-weight:800">${f(last.gia_cuoi)} đ</div></div>
+    <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;margin-top:6px"><div style="font-size:clamp(44px,6vw,72px);line-height:1;font-weight:800;color:${last.hang === 1 ? '#11703a' : '#111'}">${last.hang ? 'Hạng ' + esc(last.hang) : 'Chưa có hạng'}</div><div style="font-size:32px;font-weight:800">${f(last.gia_cuoi)} đ</div></div>
     <div style="margin-top:8px">${esc(last.ly_do)}. ${last.gia_cuoi ? `Thấp hơn giá trần ${f(last.gia_tran - last.gia_cuoi)} đ (${((last.gia_tran - last.gia_cuoi) / last.gia_tran * 100).toFixed(1).replace('.', ',')}%).` : ''} Bot chào ${esc(last.n_bid)} lần, bị vượt ${esc(last.n_vuot)} lần.${last.lai_du_kien ? ` Lãi dự kiến nếu trúng: <b>${f(last.lai_du_kien.lai)} đ (${(last.lai_du_kien.ty_le * 100).toFixed(1).replace('.', ',')}%)</b>.` : ''}</div>`
     : '<h1>Chưa có phiên nào</h1><div class="mut">Kết quả các phiên sẽ hiện ở đây.</div>';
-  $('hRows').innerHTML = h.map(x => `<tr><td>${esc(String(x.ket_thuc || '').slice(0, 10).split('-').reverse().join('/'))}</td><td>${esc(x.ma)}<div class="small mut">${esc(x.tieu_de)}${x.tai_khoan ? ' · ' + esc(x.tai_khoan) : ''}</div></td><td class="n">${f(x.gia_cuoi)}</td><td class="n">${x.gia_cuoi ? (x.gia_cuoi / x.gia_tran * 100).toFixed(1).replace('.', ',') + '%' : '–'}</td><td class="n">${esc(x.n_bid)}</td><td class="n">${x.lai_du_kien ? f(x.lai_du_kien.lai) + ' đ' : '–'}</td><td style="font-weight:700;color:${x.hang === 1 ? '#e4002b' : '#555'}">${x.hang ? 'Hạng ' + esc(x.hang) : esc(x.ly_do)}</td></tr>`).join('');
+  $('hRows').innerHTML = h.map(x => `<tr><td>${esc(String(x.ket_thuc || '').slice(0, 10).split('-').reverse().join('/'))}</td><td>${esc(x.ma)}<div class="small mut">${esc(x.tieu_de)}${x.tai_khoan ? ' · ' + esc(x.tai_khoan) : ''}</div></td><td class="n">${f(x.gia_cuoi)}</td><td class="n">${x.gia_cuoi ? (x.gia_cuoi / x.gia_tran * 100).toFixed(1).replace('.', ',') + '%' : '–'}</td><td class="n">${esc(x.n_bid)}</td><td class="n">${x.lai_du_kien ? f(x.lai_du_kien.lai) + ' đ' : '–'}</td><td style="font-weight:700;color:${x.hang === 1 ? '#11703a' : '#555'}">${x.hang ? 'Hạng ' + esc(x.hang) : esc(x.ly_do)}</td></tr>`).join('');
 }
 
 // ---------- thoát ----------
@@ -715,7 +733,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 async function tick() {
   try {
     const first = !S; S = await api('state'); recv = Date.now();
-    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; route(); pane(1); }
+    if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; $('tuTaiLai').checked = S.settings.tu_tai_lai !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');
     $('hText').textContent = S.running ? (S.mode === 'tu_dong' ? 'Bot đang chạy' : 'Bot đang đề xuất') : S.browser === 'mo' ? 'Cửa sổ muasamcong đang mở' : 'Chưa chạy';
