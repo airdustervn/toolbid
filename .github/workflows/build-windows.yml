@@ -74,7 +74,7 @@ jobs:
         run: |
           python build/thu_chop_tab.py
           if ($LASTEXITCODE) { exit 1 }
-          python build/thu_phien_cu.py
+          foreach ($k in "", "ket", "mai") { python build/thu_phien_cu.py $k; if ($LASTEXITCODE) { exit 1 } }
       - name: Thử tự tìm và mở gói trên trang mẫu
         env: { PYTHONIOENCODING: "utf-8" }
         run: python build/thu_mo_goi.py

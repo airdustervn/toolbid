@@ -236,6 +236,7 @@ class BrowserWorker(threading.Thread):
         self.dong_tay = False    # người dùng tự đóng cửa sổ bằng lệnh của Tool Bid: đừng tự mở lại
         self.ma_dang_mo = ""     # gói mà việc tự mở đang nhắm tới
         self.dia_chi = NG.doc_dia_chi()     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu (của tài khoản này)
+        self.lan_tai, self.luc_don = [], -1e9      # các lần tab chuyển trang gần đây; lần dọn đăng nhập kẹt gần nhất
         self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
     # --- tiện ích ---
@@ -281,7 +282,10 @@ class BrowserWorker(threading.Thread):
         chuyển trang mãi, màn hình Chrome chớp liên tục khoảng 1 giây một lần."""
         go = lambda: None
         f = self._file_phien()
-        if not f.exists():
+        try:
+            if time.time() - f.stat().st_mtime > 2 * 3600:       # đăng nhập cũ quá lâu chắc chắn đã hết hạn
+                return go
+        except OSError:
             return go
         try:
             st = json.loads(f.read_text(encoding="utf-8"))
@@ -308,6 +312,52 @@ class BrowserWorker(threading.Thread):
         except Exception as e:
             ghi_log("Không nạp được phiên đăng nhập cũ", str(e).splitlines()[0][:160], True)
         return go
+
+    # ---- trang tự tải lại mãi (đăng nhập hỏng còn nằm trong Chrome): nhận ra và dọn ----
+    def _canh_tab(self, pg):
+        def ghi(fr):
+            if fr == pg.main_frame and fr.url.startswith(("http://", "https://")):
+                self.lan_tai.append((time.monotonic(), pg, fr.url.split("?")[0].split("#")[0]))
+        pg.on("framenavigated", ghi)
+
+    def _chan_lap(self):
+        """Một tab tải đi tải lại cùng một địa chỉ từ 10 lần trong 25 giây: xóa đăng nhập muasamcong đang kẹt, mở lại trang sạch.
+        Dọn rồi mà vẫn lặp thì dừng tab đó lại, không để Chrome chớp và ngốn máy."""
+        now = time.monotonic()
+        self.lan_tai = [x for x in self.lan_tai if now - x[0] < 25]
+        dem = {}
+        for _, pg, url in self.lan_tai:
+            dem[(pg, url)] = dem.get((pg, url), 0) + 1
+        tab = next((pg for (pg, _), n in dem.items() if n >= 10 and not pg.is_closed()), None)
+        if not tab or not self.ctx:
+            return
+        if self.rules and not self.ph and now - getattr(self, "t_doc", (0, 0))[1] < 5:
+            return                             # bot vẫn đọc được màn hình Chào giá: đừng đụng vào
+        goc = {"/".join(url.split("/")[:3]) for _, pg, url in self.lan_tai if pg == tab}
+        self.lan_tai = []
+        if now - self.luc_don < 300:
+            tab.goto("about:blank")
+            chu = "Trang muasamcong vẫn tự tải lại dù đã xóa đăng nhập cũ, Tool Bid đã dừng tab đó. Hãy tắt VPN nếu đang bật rồi mở lại muasamcong."
+            cap_nhat(error=chu)
+            ghi_log("Đã dừng tab tự tải lại", chu, True)
+            return
+        self.luc_don = now
+        moi = self.ctx.new_page()              # tab mới: bộ nhớ tạm của tab cũ mất theo tab cũ
+        tab.close()
+        cdp = self.ctx.new_cdp_session(moi)
+        for g in goc:
+            cdp.send("Storage.clearDataForOrigin", {"origin": g, "storageTypes": "cookies,local_storage,indexeddb,cache_storage,service_workers"})
+        cdp.detach()
+        may = {urllib.parse.urlparse(g).hostname for g in goc}
+        for d in {c["domain"] for c in self.ctx.cookies() if any(("." + h).endswith("." + c["domain"].lstrip(".")) for h in may)}:
+            self.ctx.clear_cookies(domain=d)
+        self.ls_da_doc = {}
+        self._file_phien().unlink(missing_ok=True)
+        chu = "Đăng nhập cũ bị kẹt làm trang muasamcong tự tải lại liên tục. Tool Bid đã xóa đăng nhập đó, bạn đăng nhập lại nhé."
+        ghi_log("Đã dọn đăng nhập bị kẹt", chu, True)
+        self._ghi_mo_goi("trang tự tải lại liên tục, đã xóa đăng nhập: " + ", ".join(sorted(goc)))
+        cap_nhat(error=chu)
+        self._ve_trang_dau(moi)
 
     def _dua_len_tu_dong(self, tab=None):
         """Tool Bid tự đưa cửa sổ lên (cần đăng nhập, captcha, vào xong gói). Thu nhỏ rồi phóng to làm màn hình chớp:
@@ -417,6 +467,10 @@ class BrowserWorker(threading.Thread):
             NG.khoa_chrome.nha()
             cap_nhat(browser="dong", error="Không mở được Google Chrome: " + str(e).splitlines()[0])
             return
+        self.lan_tai = []
+        for p in self.ctx.pages:
+            self._canh_tab(p)
+        self.ctx.on("page", self._canh_tab)
         try:                                   # trang đã rời đi từ trước (vd trang đăng nhập): giữ lại, đừng ghi đè mất
             for o in json.loads(self._file_phien().read_text(encoding="utf-8")).get("origins", []):
                 self.ls_da_doc.setdefault(o["origin"], o.get("localStorage", []))
@@ -1011,7 +1065,10 @@ class BrowserWorker(threading.Thread):
                      act="Cần bạn đăng nhập lại" if trang_thai == "can_ban" else "muasamcong lỗi, đang tự tải lại", why=chu)
         if self.ctx is None:
             while self.ctx is None:
-                if time.monotonic() - self.luc_mo_lai > 15:
+                # Còn nhiều giờ: tự mở lại 1 lần (phòng khi Chrome hỏng), người dùng đóng nữa thì thôi, 10 phút sau mới thử lại.
+                if self._con_uoc() > mo_goi.CON_NHIEU and time.monotonic() - self.luc_mo_lai < 600:
+                    bao("can_ban", "Cửa sổ muasamcong đã đóng. Bấm Hiện cửa sổ muasamcong để bot chạy tiếp, hoặc Dừng khẩn cấp để tắt bot.")
+                elif time.monotonic() - self.luc_mo_lai > 15:
                     self.luc_mo_lai = time.monotonic()
                     bao("dang", "Cửa sổ muasamcong đã đóng, đang mở lại…")
                     self._mo()
@@ -1044,7 +1101,7 @@ class BrowserWorker(threading.Thread):
         except Exception as e:                 # vd Chrome vừa đóng, hoặc chờ đăng nhập quá lâu: thử lại từ đầu
             self._ghi_mo_goi("phục hồi: " + (str(e).splitlines() or [""])[0][:200])
             self.ph = None if self.dong_tay else self._phuc_hoi()
-            return 1.0
+            return 10.0 if self._con_uoc() > mo_goi.CON_NHIEU else 1.0
         self.ph, self.mat_tu, self.khong_o_tu, self.dh_trang, self.loi_chao = None, None, None, None, 0
         self.lan_tai_cuoi = time.monotonic()
         return 0.0
@@ -1386,6 +1443,10 @@ class BrowserWorker(threading.Thread):
                     self._huy_viec("Đã dừng vì cửa sổ muasamcong đóng.")
                     self.dong_tay = True
                     self._dong(het=bool(arg))
+                elif cmd == "thoi" and not self.rules:
+                    self._huy_viec()
+                    self.dong_tay = True
+                    self._dong(dong_chrome=False)
                 elif cmd == "bat_dau" and not self.rules:
                     self._huy_viec("Đã dừng để bật bot.")
                     self._bat_dau(arg)
@@ -1416,6 +1477,8 @@ class BrowserWorker(threading.Thread):
                 if self.ctx is None and STATE["browser"] == "mo":
                     NG.khoa_chrome.nha()
                     cap_nhat(browser="dong", detected=None, cac_goi=[], canh_bao_trung="")
+                if self.ctx and len(self.lan_tai) >= 10:
+                    self._chan_lap()
                 if self.rules:
                     nghi = self._mot_nhip()
                 else:
@@ -1488,6 +1551,29 @@ def kiem_tra_may():
 
 
 # ---------------- máy chủ giao diện ----------------
+LUC_HOI = 0.0        # lần gần nhất giao diện hỏi trạng thái
+
+
+def _ui_dong():
+    """Người dùng đóng cửa sổ Tool Bid: bot không chạy thì tắt hẳn chương trình, không điều khiển Chrome ngầm nữa.
+    Cửa sổ muasamcong giữ nguyên (có thể đang ký đơn). Tải lại giao diện hay bot đang chạy thì không tắt."""
+    if os.environ.get("TOOLBID_NO_UI") == "1" or PHIEN:
+        return
+    luc = time.monotonic()
+    time.sleep(6)
+    try:
+        khac = [x for x in NG.tong_hop(moi=True)["phien"] if x["id"] != PHIEN and x["song"]]
+    except Exception:
+        return
+    if LUC_HOI > luc + 0.5 or STATE["running"] or WORKER.viec or khac:
+        return
+    WORKER.q.put(("thoi", None))
+    time.sleep(3)
+    if not STATE["running"]:
+        giu_may_thuc(False)
+        os._exit(0)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(UI_DIR), **kw)
@@ -1525,6 +1611,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._local_only():
                 return self._json({"loi": "từ chối"}, 403)
             if self.path == "/api/state":
+                globals()["LUC_HOI"] = time.monotonic()
                 nap_cai_dat()
                 with LOCK:
                     s = json.loads(json.dumps(STATE))
@@ -1644,6 +1731,8 @@ class Handler(SimpleHTTPRequestHandler):
             ghi_json("cai_dat.json", SETTINGS)
         elif p == "/api/test_alert":
             return self._json({"ok": canh_bao("Tin thử từ Tool Bid. Bạn sẽ nhận cảnh báo ở đây.")})
+        elif p == "/api/ui_dong":
+            threading.Thread(target=_ui_dong, daemon=True).start()
         elif p == "/api/quit":
             def _quit():
                 if not b.get("mot"):                       # thoát Tool Bid = đóng mọi phiên

@@ -583,8 +583,9 @@ class MoGoi:
             if kq == "xong":
                 return pg
             if kq == "dang_nhap":
-                yield from self._cho_dang_nhap(pg)
-                continue
+                yield from self._cho_dang_nhap(pg)       # tưởng đã đăng nhập mà trang vẫn đòi: cũng tải lại thưa dần như dưới
+                if con_lai() <= CON_NHIEU:
+                    continue
             # Còn nhiều giờ: tải lại thưa dần (3, 6, 9… tới 30 giây) để Chrome không chớp liên tục. Gần giờ đóng: thử dồn dập.
             yield min(3.0 * lan, 30.0) if con_lai() > CON_NHIEU else min(0.3 * lan, 5.0)
 

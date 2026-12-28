@@ -259,6 +259,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       <div class="stat"><div class="k">Giá thấp nhất hiện tại</div><div class="v" id="rLow">–</div><div class="p" id="rLowP"></div></div>
       <div class="stat"><div class="k">Giá sàn</div><div class="v" id="rFloor">–</div><div class="p" id="rFloorP"></div></div>
     </div>
+    <div class="small mut">Đóng cửa sổ này thì bot vẫn chạy tiếp. Muốn tắt hẳn: bấm Dừng khẩn cấp, rồi bấm Thoát ở góc trên.</div>
     <div id="rLai"></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px">
       <button type="button" class="btn red" id="stopB">Dừng khẩn cấp</button>
@@ -344,6 +345,7 @@ function route() {
   route.last = s;
 }
 addEventListener('hashchange', route);
+addEventListener('pagehide', () => navigator.sendBeacon('/api/ui_dong', '{}'));      // đóng cửa sổ khi bot không chạy: Tool Bid tắt hẳn
 
 // ---------- nhiều gói, nhiều tài khoản ----------
 let P = null;
