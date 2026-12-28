@@ -27,17 +27,25 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python -m pip install playwright==1.63.0 pyinstaller==6.11.1 "cryptography>=42" "openpyxl>=3.1"
-      - name: Mã hóa engine
+      - name: Mã hóa engine nếu có khóa
+        shell: pwsh
         env: { ENGINE_KEY: "${{ secrets.ENGINE_KEY }}" }
         run: |
-          python build/ma_hoa_engine.py app/engine.py app/engine.enc
-          del app\engine.py
-      - run: >
-          pyinstaller --noconfirm --clean --windowed --name ToolBid
-          --icon app/toolbid.ico --paths app
-          --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." --add-data "app/engine.enc;."
-          --exclude-module engine --collect-all playwright
-          app/launcher.py
+          if ($env:ENGINE_KEY) {
+            python build/ma_hoa_engine.py app/engine.py app/engine.enc
+            if ($LASTEXITCODE -ne 0) { throw "Ma hoa engine that bai" }
+            Remove-Item app/engine.py -Force
+            "MA_HOA=1" | Out-File -Append $env:GITHUB_ENV
+          } else { "MA_HOA=0" | Out-File -Append $env:GITHUB_ENV }
+      - shell: pwsh
+        run: |
+          $extra = @()
+          if ($env:MA_HOA -eq "1") { $extra += @("--add-data", "app/engine.enc;.", "--exclude-module", "engine") }
+          pyinstaller --noconfirm --clean --windowed --name ToolBid `
+            --icon app/toolbid.ico --paths app `
+            --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." `
+            --collect-all playwright `
+            @extra app/launcher.py
       - shell: pwsh
         env: { TOOLBID_VERSION: "0.0.0" }
         run: |
@@ -78,12 +86,21 @@ jobs:
         run: python build/thu_tai_lai.py
       - name: Thử khóa engine bằng giấy phép (có/không có khóa)
         run: python build/thu_khoa_engine.py
-      # ---- mã hóa engine + che mã ----
-      - name: Mã hóa engine (engine.py -> engine.enc)
+      # ---- mã hóa engine (chỉ khi đã có secret ENGINE_KEY) + che mã ----
+      - name: Mã hóa engine (engine.py -> engine.enc) nếu có khóa
+        shell: pwsh
         env: { ENGINE_KEY: "${{ secrets.ENGINE_KEY }}" }
         run: |
-          python build/ma_hoa_engine.py app/engine.py app/engine.enc
-          del app\engine.py
+          if ($env:ENGINE_KEY) {
+            python build/ma_hoa_engine.py app/engine.py app/engine.enc
+            if ($LASTEXITCODE -ne 0) { throw "Ma hoa engine that bai" }
+            Remove-Item app/engine.py -Force
+            "MA_HOA=1" | Out-File -Append $env:GITHUB_ENV
+            Write-Host "Engine: DA MA HOA bang khoa giay phep."
+          } else {
+            "MA_HOA=0" | Out-File -Append $env:GITHUB_ENV
+            Write-Host "Engine: CHUA MA HOA (chua dat secret ENGINE_KEY) - build ban thuong."
+          }
       - name: Che mã bằng PyArmor
         if: ${{ inputs.lam_roi }}
         shell: pwsh
@@ -101,11 +118,12 @@ jobs:
         shell: pwsh
         run: |
           $extra = @()
-          if ($env:PYARMOR_RT) { $extra = @("--add-data", "app/$($env:PYARMOR_RT);$($env:PYARMOR_RT)", "--hidden-import", "$env:PYARMOR_RT") }
+          if ($env:PYARMOR_RT) { $extra += @("--add-data", "app/$($env:PYARMOR_RT);$($env:PYARMOR_RT)", "--hidden-import", "$env:PYARMOR_RT") }
+          if ($env:MA_HOA -eq "1") { $extra += @("--add-data", "app/engine.enc;.", "--exclude-module", "engine") }
           pyinstaller --noconfirm --clean --windowed --name ToolBid `
             --icon app/toolbid.ico --paths app `
-            --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." --add-data "app/engine.enc;." `
-            --exclude-module engine --collect-all playwright `
+            --add-data "app/ui;ui" --add-data "app/mock_muasamcong.html;." `
+            --collect-all playwright `
             @extra app/launcher.py
       - name: Ký số ToolBid.exe (nếu có chứng chỉ)
         env:
