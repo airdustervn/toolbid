@@ -56,7 +56,9 @@ input.floor{min-height:56px;font-size:28px;font-weight:800;padding:0 14px;border
 .tt>div:first-child{flex:1 1 260px}
 .tt.xanh{background:#11703a}.tt.cam{background:#9a5200}.tt.do{background:#b8001f}
 .act{font-size:clamp(24px,3vw,36px);line-height:1.15;font-weight:800}
-.clock{font-size:clamp(44px,6vw,68px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dem{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-variant-numeric:tabular-nums}
+.dem span{background:#fdecec;color:#c8102e;border-radius:6px;padding:8px 12px;font-size:15px;white-space:nowrap}.dem b{font-size:26px;margin-right:6px}
+.dem.cu span{background:#eee;color:#555}.dem .het{font-weight:800;font-size:20px}
 .so{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .stat{background:#fff;border:1px solid #e2e4e8;border-radius:12px;padding:12px 16px}
 .stat .k{font-size:14px}.stat .v{font-size:26px;font-variant-numeric:tabular-nums}.stat .v small{font-size:15px;font-weight:700;color:#555}
@@ -249,7 +251,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
     <div><div class="small mut" id="rMeta"></div><div style="font-size:18px;font-weight:700;line-height:1.3" id="rTitle"></div></div>
     <div class="tt" id="rTt">
       <div role="status"><div class="act" id="rAct"></div><div style="margin-top:4px" id="rWhy"></div></div>
-      <div><div class="small">Thời gian còn lại</div><div class="clock" id="rClock">--:--:--</div></div>
+      <div><div class="small">Thời gian còn lại</div><div class="dem" id="rClock"></div></div>
     </div>
     <div class="so">
       <div class="stat"><div class="k">Hạng của bạn</div><div class="v" id="rRank">–</div><div class="p" id="rRankP"></div></div>
@@ -291,6 +293,19 @@ const num = s => +String(s).replace(/\D/g, '') || 0;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hms = s => { if (s == null) return '--:--:--'; s = Math.max(0, Math.floor(s)); const p = x => String(x).padStart(2, '0');
   const d = Math.floor(s / 86400); return (d ? d + ' ngày ' : '') + p(Math.floor(s % 86400 / 3600)) + ':' + p(Math.floor(s % 3600 / 60)) + ':' + p(s % 60); };
+// Đồng hồ đếm ngược của từng gói. Tool Bid đọc giờ trên trang mỗi nhịp, ở đây tự đếm tiếp giữa các lần đọc (không hỏi thêm Chrome).
+// Trang làm tròn xuống nên mỗi lần đọc chỉ cho biết giờ đóng muộn nhất: giữ mốc sớm nhất; lệch quá 1,5 giây là trang đổi giờ thì lấy lại.
+const DEM = {};
+function ghiDem(ma, con, luc) { if (con == null || !luc) return; const het = luc + con, c = DEM[ma];
+  if (!c || Math.abs(het - c.het) > 1.5) DEM[ma] = {het, luc}; else { c.het = Math.min(c.het, het); c.luc = Math.max(c.luc, luc); } }
+const demCon = ma => DEM[ma] ? Math.max(0, DEM[ma].het - Date.now() / 1000) : null;
+function demHtml(ma) { const c = demCon(ma); if (c == null) return '<span><b>--</b>Chưa đọc được giờ</span>';
+  if (c <= 0) return '<div class="het">Đã hết giờ chào giá</div>';
+  const s = Math.floor(c), p = x => String(x).padStart(2, '0');
+  return [[s / 86400, 'Ngày'], [s % 86400 / 3600, 'Giờ'], [s % 3600 / 60, 'Phút'], [s % 60, 'Giây']].map(([n, t]) => `<span><b>${p(Math.floor(n))}</b>${t}</span>`).join(''); }
+function veDem() { document.querySelectorAll('[data-dem]').forEach(e => { const ma = e.dataset.dem, h = demHtml(ma);
+  if (e.innerHTML !== h) e.innerHTML = h; e.classList.toggle('cu', !!DEM[ma] && Date.now() / 1000 - DEM[ma].luc > 8); }); }
+setInterval(veDem, 200);
 const api = async (path, body) => { const r = await fetch('/api/' + path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); return r.json(); };
 let S = null, ui = {mode: 'tu_dong', win: '', muc: 'san', soBuocChot: 1, manual: [false, false, false], giam: {}}, recv = 0;
 try { Object.assign(ui, JSON.parse(localStorage.getItem('tb_ui') || '{}')); } catch (e) {}
@@ -340,7 +355,7 @@ function renderO() {
   if (!P) return;
   const nhieu = P.phien.length > 1, chay = P.phien.filter(p => p.running).length;
   const html = P.phien.map(p => {
-    const left = p.con_lai != null ? hms(p.con_lai - (Date.now() / 1000 - p.luc)) : '';
+    const kd = 'o' + p.id + p.ma; ghiDem(kd, p.con_lai, p.luc); const left = p.con_lai != null ? hms(demCon(kd)) : '';
     const tt = !p.song ? 'Chưa mở, bấm để mở' : p.running ? `${p.hang ? 'Hạng ' + esc(p.hang) + ' · ' : ''}còn ${left}` : p.xong ? 'Đã xong' : p.ma ? 'Chưa bật bot · còn ' + left : p.browser === 'mo' ? 'Chưa mở tab Chào giá' : 'Chưa mở muasamcong';
     return `<button type="button" class="o${p.id === P.toi ? ' on' : ''}${p.trung ? ' trung' : ''}" data-o="${p.id}" title="${esc(p.act || '')}"><span class="top"><i class="dot ${p.running ? esc(p.dot) : ''}"></i><b>${esc(p.ma || 'Chưa có gói')}</b></span><span class="d">${esc(p.ten_tk)}</span><span class="d mut">${p.trung ? '<b style="color:#a0001c">Trùng gói với tài khoản khác</b>' : tt}</span></button>`; }).join('')
     + `<button type="button" class="btn" data-them="1" style="min-height:44px;align-self:center">+ Thêm gói</button>`
@@ -615,7 +630,8 @@ function renderPrep() {
   $('openB').textContent = b === 'mo' ? 'Hiện cửa sổ muasamcong' : 'Mở cửa sổ muasamcong';
   $('pkg').innerHTML = d ? `<div class="k">Gói thầu trên tab Chào giá</div><div style="font-weight:800;font-size:19px">${esc(d.ma || 'Chưa đọc được mã TBMT')}</div><div class="small mut">${esc(d.tieu_de)}${d.nhieu_lo ? ' · <b style="color:#e4002b">gói nhiều lô: chưa hỗ trợ</b>' : ''}</div>
     ${(S.cac_goi || []).length > 1 ? `<div class="small" style="margin-top:8px">Cửa sổ này đang mở ${S.cac_goi.length} gói. Phiên này chạy gói: ${S.cac_goi.map(m => `<button type="button" class="btn" data-goi="${esc(m)}" style="min-height:34px;padding:0 10px;font-size:13px;margin:4px 4px 0 0${m === d.ma ? ';background:#111;color:#fff' : ''}">${esc(m)}</button>`).join('')}</div>` : ''}
-    <div class="g3" style="margin-top:12px"><div><div class="k">Giá trần</div><div class="v">${f(d.gia_tran)}</div></div><div><div class="k">Bước giá</div><div class="v">${f(d.buoc_gia)}</div></div><div><div class="k">Còn lại</div><div class="v">${hms(d.con_lai)}</div></div></div>`
+    <div class="g3" style="margin-top:12px"><div><div class="k">Giá trần</div><div class="v">${f(d.gia_tran)}</div></div><div><div class="k">Bước giá</div><div class="v">${f(d.buoc_gia)}</div></div></div>
+    <div class="k" style="margin-top:12px">Thời gian còn lại của gói</div><div class="dem" data-dem="${esc(d.ma || '?')}">${demHtml(d.ma || '?')}</div>`
     : (S && S.hsdt) ? cardHsdt(S.hsdt)
     : '<div class="k">Gói thầu</div><div class="mut">Chưa thấy tab Chào giá. Mở đúng gói trong cửa sổ muasamcong của Tool Bid.</div>';
   renderPt(d);
@@ -689,8 +705,7 @@ function renderRun() {
   $('rAct').textContent = S.act || '–'; $('rWhy').textContent = S.why && S.why !== 'Đang hạng 1' ? S.why : d.hang === 1 && S.running ? 'Bị vượt là bot chào lại ngay' : '';
   if (S.running && d.hang === 1 && S.mode !== 'tu_dong') $('rWhy').textContent = 'Bị vượt thì bot báo, bạn bấm chào';
   $('rTt').className = 'tt ' + (!S.running ? (d.hang === 1 ? 'xanh' : '') : S.dot === 'do' ? 'do' : S.dot === 'cam' || (d.hang > 1 && !/^Im lặng/.test(S.act)) ? 'cam' : S.dot === 'xanh' ? 'xanh' : '');
-  const left = d.con_lai != null ? d.con_lai - (Date.now() / 1000 - d.luc) : null;
-  $('rClock').textContent = S.running ? hms(left) : '00:00:00';
+  $('rClock').dataset.dem = ph.ma || d.ma || '?'; veDem();
   const dong = n => n == null ? '–' : `${f(n)} <small>đ</small>`, cl = d.gia_cua_toi && d.gia_thap_nhat ? d.gia_cua_toi - d.gia_thap_nhat : 0;
   $('rRank').textContent = d.hang ?? '–'; $('rRankP').textContent = d.hang === 1 ? 'Bạn đang thấp nhất' : d.hang ? 'Đang có người thấp hơn' : 'Chưa chào giá';
   $('rMine').innerHTML = dong(d.gia_cua_toi); $('rMineP').textContent = S.n_bid ? `Bot đã bấm chào ${S.n_bid} lần` : '';
@@ -732,7 +747,7 @@ $('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {}
 // ---------- vòng cập nhật ----------
 async function tick() {
   try {
-    const first = !S; S = await api('state'); recv = Date.now();
+    const first = !S; S = await api('state'); recv = Date.now(); if (S.detected) ghiDem(S.detected.ma || '?', S.detected.con_lai, S.detected.luc);
     if (first) { $('ver').textContent = 'Phiên bản ' + S.version; $('verChip').textContent = 'Bản ' + S.version; $('cty').value = S.settings.ten_cong_ty || ''; $('tkTen').value = S.tai_khoan || ''; $('reqPt').checked = S.settings.bat_buoc_phan_tich === true; $('giamTuDY').checked = S.settings.tu_dong_y_giam_gia !== false; $('tuBamCo').checked = S.settings.tu_bam_co !== false; $('tuTaiLai').checked = S.settings.tu_tai_lai !== false; route(); pane(1); }
     renderLic();
     $('hDot').className = 'dot ' + (S.running ? S.dot : '');

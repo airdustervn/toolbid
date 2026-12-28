@@ -59,7 +59,7 @@ import phan_tich_gia as PTG
 import base64
 from nhieu_goi import BiChan, Khoa, NhieuGoi, TK_CHINH, chuan_ma
 
-VERSION = "1.9.1"
+VERSION = "1.9.2"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_DIR = BASE / "ui"
 DATA = Path(os.environ.get("TOOLBID_DATA") or
@@ -275,10 +275,14 @@ class BrowserWorker(threading.Thread):
         except Exception:
             pass
 
-    def _nap_phien(self):
+    def _nap_phien(self, page):
+        """Nạp lại đăng nhập cũ cho lần tải trang ĐẦU TIÊN. Trả về hàm gỡ, gọi ngay sau lần tải đó.
+        Không nạp ở các lần tải sau: phiên cũ hết hạn thì trang tự xóa rồi chuyển trang; nạp lại nữa là trang xóa và
+        chuyển trang mãi, màn hình Chrome chớp liên tục khoảng 1 giây một lần."""
+        go = lambda: None
         f = self._file_phien()
         if not f.exists():
-            return
+            return go
         try:
             st = json.loads(f.read_text(encoding="utf-8"))
             ck = [c for c in st.get("cookies", []) if not c.get("expires") or c["expires"] < 0 or c["expires"] > time.time()]
@@ -287,14 +291,33 @@ class BrowserWorker(threading.Thread):
             ls = {o["origin"]: {i["name"]: i["value"] for i in o.get("localStorage", [])} for o in st.get("origins", [])}
             ss = st.get("session_storage") or {}
             if ls or ss:
-                self.ctx.add_init_script("""(d => { try {
+                cdp = self.ctx.new_cdp_session(page)
+                cdp.send("Page.enable")
+                ma = cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": """(d => { try {
                     const a = d.ls[location.origin], b = d.ss[location.origin];
                     if (a) for (const k in a) if (localStorage.getItem(k) === null) localStorage.setItem(k, a[k]);
-                    if (b && !sessionStorage.getItem('__toolbid_nap')) { sessionStorage.setItem('__toolbid_nap', '1');
-                        for (const k in b) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, b[k]); }
-                } catch (e) {} })(""" + json.dumps({"ls": ls, "ss": ss}) + ")")
+                    if (b) for (const k in b) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, b[k]);
+                } catch (e) {} })(""" + json.dumps({"ls": ls, "ss": ss}) + ")"})["identifier"]
+
+                def go():
+                    try:
+                        cdp.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": ma})
+                        cdp.detach()
+                    except Exception:
+                        pass
         except Exception as e:
             ghi_log("Không nạp được phiên đăng nhập cũ", str(e).splitlines()[0][:160], True)
+        return go
+
+    def _dua_len_tu_dong(self, tab=None):
+        """Tool Bid tự đưa cửa sổ lên (cần đăng nhập, captcha, vào xong gói). Thu nhỏ rồi phóng to làm màn hình chớp:
+        tối đa 1 lần mỗi phút, trong lúc đó chỉ chọn tab."""
+        if time.monotonic() - getattr(self, "_luc_dua_len", -1e9) < 60:
+            if tab:
+                tab.bring_to_front()
+            return
+        self._luc_dua_len = time.monotonic()
+        self._dua_len_truoc(tab)
 
     def _dua_len_truoc(self, tab=None):
         """Đưa cửa sổ Chrome của Tool Bid lên trên cùng (bring_to_front chỉ chọn tab, không nổi cửa sổ trên Windows)."""
@@ -400,10 +423,11 @@ class BrowserWorker(threading.Thread):
         except Exception:
             pass
         if moi:
-            self._nap_phien()
             pages = [p for p in self.ctx.pages if not p.url.startswith(("chrome://", "chrome-extension://", "devtools://"))]
             page = pages[0] if pages else self.ctx.new_page()
+            go_phien_cu = self._nap_phien(page)
             self._ve_trang_dau(page)
+            go_phien_cu()
         elif PHIEN and not self._tim_tab_chao_gia()[0]:
             self._ve_trang_dau(self.ctx.new_page())       # cùng tài khoản, thêm gói: mở tab mới, giữ nguyên tab gói kia
         cap_nhat(browser="mo")
@@ -572,7 +596,7 @@ class BrowserWorker(threading.Thread):
             return
         cap_nhat(error="")
         self.dia_chi = {**NG.doc_dia_chi(), **self.dia_chi}
-        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi, NG.goi_phien_khac_dang_chay)
+        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_tu_dong, self.dia_chi, NG.goi_phien_khac_dang_chay)
         self.viec = m.mo(ma) if loai == "mo" else m.tim(arg, lambda ds, n: cap_nhat(tim={"ds": ds, "da_doc": n}))
         self.viec_bao, self.mo_giup = bao, m
 
@@ -813,6 +837,10 @@ class BrowserWorker(threading.Thread):
                 con = self._con_uoc()
                 if time.monotonic() - self.mat_tu < 1.2:       # trang có thể đang tự vẽ lại: chờ một nhịp ngắn
                     return 0.1
+                if con > mo_goi.CON_NHIEU and time.monotonic() - self.lan_tai_cuoi < 15:
+                    # Vừa tải lại xong đã hỏng tiếp: còn nhiều giờ thì đợi, không tải dồn dập làm Chrome chớp liên tục.
+                    cap_nhat(dot="cam", act="muasamcong chưa ổn định, bot chờ rồi thử lại", why=str(e).splitlines()[0][:160])
+                    return 0.5
                 if con > 4 and not (self.ctx is None and (self.dong_tay or con < 20)):
                     self._bat_phuc_hoi("không đọc được màn hình Chào giá")
                     return 0.0
@@ -994,7 +1022,7 @@ class BrowserWorker(threading.Thread):
             pg = pg if pg in self.ctx.pages else None
         except Exception:
             pg = None
-        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_truoc, self.dia_chi, NG.goi_phien_khac_dang_chay)
+        m = mo_goi.MoGoi(self.ctx, URL_MSC, bao, self._ghi_mo_goi, self._dua_len_tu_dong, self.dia_chi, NG.goi_phien_khac_dang_chay)
         return (yield from m.phuc_hoi(self.ma_phien, pg, self.url_phien, self._con_uoc))
 
     def _buoc_phuc_hoi(self):
