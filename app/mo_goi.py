@@ -29,6 +29,9 @@ PORTLET = "egpportalcontractorselectionv2_WAR_egpportalcontractorselectionv2"
 GIO_VN = timezone(timedelta(hours=7))
 
 
+CON_NHIEU = 600       # còn hơn chừng này giây thì muasamcong lỗi cũng không cần tải lại dồn dập
+
+
 class LoiMoGoi(Exception):
     """Không mở / tìm được gói. Nội dung hiện thẳng cho người dùng."""
 
@@ -580,9 +583,11 @@ class MoGoi:
             if kq == "xong":
                 return pg
             if kq == "dang_nhap":
-                yield from self._cho_dang_nhap(pg)
-                continue
-            yield min(0.3 * lan, 5.0)
+                yield from self._cho_dang_nhap(pg)       # tưởng đã đăng nhập mà trang vẫn đòi: cũng tải lại thưa dần như dưới
+                if con_lai() <= CON_NHIEU:
+                    continue
+            # Còn nhiều giờ: tải lại thưa dần (3, 6, 9… tới 30 giây) để Chrome không chớp liên tục. Gần giờ đóng: thử dồn dập.
+            yield min(3.0 * lan, 30.0) if con_lai() > CON_NHIEU else min(0.3 * lan, 5.0)
 
     def _vao_tab(self, pg, ma, thu=False, truoc=None, gap=0):
         """Chờ màn hình chào giá trực tuyến rồi chuyển sang tab Chào giá.
