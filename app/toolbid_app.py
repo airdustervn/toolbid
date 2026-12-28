@@ -236,6 +236,8 @@ class BrowserWorker(threading.Thread):
         self.dong_tay = False    # người dùng tự đóng cửa sổ bằng lệnh của Tool Bid: đừng tự mở lại
         self.ma_dang_mo = ""     # gói mà việc tự mở đang nhắm tới
         self.dia_chi = NG.doc_dia_chi()     # mã TBMT → địa chỉ phiên chào giá / thông báo mời thầu (của tài khoản này)
+        self.chrome = None       # tiến trình Chrome do phiên này mở (None nếu gắn vào Chrome có sẵn)
+        self.dang_dong = False
         self.lan_tai, self.luc_don = [], -1e9      # các lần tab chuyển trang gần đây; lần dọn đăng nhập kẹt gần nhất
         self.ls_da_doc = {}      # localStorage đọc được gần nhất của từng trang, kể cả trang đã rời đi
 
@@ -421,7 +423,7 @@ class BrowserWorker(threading.Thread):
             chrome = tim_chrome()
             if not chrome:
                 raise RuntimeError("không tìm thấy chrome.exe")
-            subprocess.Popen([chrome, f"--user-data-dir={self._profile()}", f"--remote-debugging-port={cong}",
+            self.chrome = subprocess.Popen([chrome, f"--user-data-dir={self._profile()}", f"--remote-debugging-port={cong}",
                               "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check",
                               "--start-maximized", *CHROME_ARGS, "about:blank"])
             moi = True
@@ -1443,10 +1445,7 @@ class BrowserWorker(threading.Thread):
                     self._huy_viec("Đã dừng vì cửa sổ muasamcong đóng.")
                     self.dong_tay = True
                     self._dong(het=bool(arg))
-                elif cmd == "thoi" and not self.rules:
-                    self._huy_viec()
-                    self.dong_tay = True
-                    self._dong(dong_chrome=False)
+                    self.dang_dong = False
                 elif cmd == "bat_dau" and not self.rules:
                     self._huy_viec("Đã dừng để bật bot.")
                     self._bat_dau(arg)
@@ -1551,27 +1550,52 @@ def kiem_tra_may():
 
 
 # ---------------- máy chủ giao diện ----------------
+CONG_TOI = 0
 LUC_HOI = 0.0        # lần gần nhất giao diện hỏi trạng thái
 
 
-def _ui_dong():
-    """Người dùng đóng cửa sổ Tool Bid: bot không chạy thì tắt hẳn chương trình, không điều khiển Chrome ngầm nữa.
-    Cửa sổ muasamcong giữ nguyên (có thể đang ký đơn). Tải lại giao diện hay bot đang chạy thì không tắt."""
-    if os.environ.get("TOOLBID_NO_UI") == "1" or PHIEN:
+def _ui_dong(da_hoi):
+    """Người dùng đóng cửa sổ Tool Bid: tắt hết (mọi gói, tiến trình ngầm, cửa sổ Chrome do Tool Bid mở).
+    Tải lại giao diện, chuyển sang gói khác hay còn cửa sổ Tool Bid khác đang mở thì không tắt.
+    da_hoi: trình duyệt đã hỏi lại người dùng. Bot đang chạy mà chưa hỏi được thì mở lại giao diện, không lặng lẽ tắt bot."""
+    if os.environ.get("TOOLBID_NO_UI") == "1" and os.environ.get("TOOLBID_DONG_LA_TAT") != "1":
         return
     luc = time.monotonic()
-    time.sleep(6)
-    try:
-        khac = [x for x in NG.tong_hop(moi=True)["phien"] if x["id"] != PHIEN and x["song"]]
-    except Exception:
-        return
-    if LUC_HOI > luc + 0.5 or STATE["running"] or WORKER.viec or khac:
-        return
-    WORKER.q.put(("thoi", None))
     time.sleep(3)
-    if not STATE["running"]:
-        giu_may_thuc(False)
-        os._exit(0)
+    try:
+        ds = [x for x in NG.tong_hop(moi=True)["phien"] if x["song"]]
+    except Exception:
+        ds = []
+    if LUC_HOI > luc + 0.3 or any(x.get("hoi_truoc", 99) < 2.5 for x in ds if x["id"] != PHIEN):
+        return
+    if not da_hoi and (STATE["running"] or any(x.get("running") for x in ds)):
+        mo_giao_dien(f"http://127.0.0.1:{CONG_TOI}/#run")
+        return
+    _thoat_het()
+
+
+def _thoat_het(mot=False, het=True):
+    """Tắt Tool Bid. mot: chỉ phiên này."""
+    if not mot:
+        for x in NG.tong_hop(moi=True)["phien"]:
+            if x["song"] and x["id"] != PHIEN:
+                try:
+                    NG.lenh(x, "quit", {"mot": True, "het": True})
+                except Exception:
+                    pass
+    time.sleep(0.4)
+    WORKER.dang_dong = True
+    WORKER.q.put(("dong", het))
+    han = time.monotonic() + 8                 # luồng trình duyệt có thể đang chờ một trang tải: đợi nó đóng Chrome cho xong
+    while WORKER.dang_dong and time.monotonic() < han:
+        time.sleep(0.1)
+    if WORKER.dang_dong and het and WORKER.chrome:
+        try:
+            WORKER.chrome.terminate()          # đóng qua Chrome không được: tắt đúng tiến trình Chrome do Tool Bid mở
+        except Exception:
+            pass
+    giu_may_thuc(False)
+    os._exit(0)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -1732,22 +1756,10 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == "/api/test_alert":
             return self._json({"ok": canh_bao("Tin thử từ Tool Bid. Bạn sẽ nhận cảnh báo ở đây.")})
         elif p == "/api/ui_dong":
-            threading.Thread(target=_ui_dong, daemon=True).start()
+            threading.Thread(target=_ui_dong, args=(bool(b.get("da_hoi")),), daemon=True).start()
         elif p == "/api/quit":
-            def _quit():
-                if not b.get("mot"):                       # thoát Tool Bid = đóng mọi phiên
-                    for x in NG.tong_hop(moi=True)["phien"]:
-                        if x["song"] and x["id"] != PHIEN:
-                            try:
-                                NG.lenh(x, "quit", {"mot": True, "het": True})
-                            except Exception:
-                                pass
-                time.sleep(0.4)
-                WORKER.q.put(("dong", not b.get("mot") or b.get("het")))
-                time.sleep(1.5)
-                giu_may_thuc(False)
-                os._exit(0)
-            threading.Thread(target=_quit, daemon=True).start()
+            mot = bool(b.get("mot"))
+            threading.Thread(target=_thoat_het, args=(mot, not mot or bool(b.get("het"))), daemon=True).start()
         elif p == "/api/open_logs":
             if os.name == "nt":
                 os.startfile(str(DATA / "nhat_ky"))  # noqa
@@ -1765,7 +1777,7 @@ def tom_tat():
                 "browser": STATE["browser"], "dot": STATE["dot"], "act": STATE["act"] if chay or STATE["result"] else "",
                 "ma": (STATE.get("phien") or {}).get("ma") if chay else d.get("ma", ""), "tieu_de": d.get("tieu_de", ""),
                 "hang": d.get("hang"), "gia_cua_toi": d.get("gia_cua_toi"), "con_lai": d.get("con_lai"), "luc": d.get("luc"),
-                "xong": bool(STATE["result"]) and not chay}
+                "xong": bool(STATE["result"]) and not chay, "hoi_truoc": round(time.monotonic() - LUC_HOI, 1)}
 
 
 def lenh_phien(viec, b):
@@ -1901,6 +1913,7 @@ def main():
     port = cong_trong(pref)
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     NG.ghi_danh(port)
+    globals()["CONG_TOI"] = port
     WORKER.start()
     if not DEMO and PHIEN == 0:
         threading.Thread(target=_dam_bao_engine, daemon=True).start()

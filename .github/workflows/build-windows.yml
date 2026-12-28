@@ -154,6 +154,9 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./build/thu_cai_de.ps1
+      - name: Thử đóng cửa sổ Tool Bid là tắt hết
+        env: { PYTHONUTF8: "1" }
+        run: python build/thu_dong_tat_het.py dist/ToolBid/ToolBid.exe
       - name: Thử nhiều gói, nhiều tài khoản cùng lúc (trang giả lập)
         env: { PYTHONUTF8: "1" }
         run: python build/thu_nhieu_goi.py dist/ToolBid/ToolBid.exe

@@ -259,7 +259,7 @@ td{border-bottom:1px solid #e3e3e3;padding:9px 8px 9px 0}
       <div class="stat"><div class="k">Giá thấp nhất hiện tại</div><div class="v" id="rLow">–</div><div class="p" id="rLowP"></div></div>
       <div class="stat"><div class="k">Giá sàn</div><div class="v" id="rFloor">–</div><div class="p" id="rFloorP"></div></div>
     </div>
-    <div class="small mut">Đóng cửa sổ này thì bot vẫn chạy tiếp. Muốn tắt hẳn: bấm Dừng khẩn cấp, rồi bấm Thoát ở góc trên.</div>
+    <div class="small mut">Giữ cửa sổ này mở (thu nhỏ được) để bot chạy. Đóng cửa sổ là tắt bot và đóng luôn Chrome của Tool Bid.</div>
     <div id="rLai"></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px">
       <button type="button" class="btn red" id="stopB">Dừng khẩn cấp</button>
@@ -345,12 +345,16 @@ function route() {
   route.last = s;
 }
 addEventListener('hashchange', route);
-addEventListener('pagehide', () => navigator.sendBeacon('/api/ui_dong', '{}'));      // đóng cửa sổ khi bot không chạy: Tool Bid tắt hẳn
+// Đóng cửa sổ là tắt hết Tool Bid. Bot đang chạy thì trình duyệt hỏi lại một lần (chỉ hỏi được khi người dùng đã bấm vào cửa sổ này).
+let roi = false;         // đang chuyển sang gói khác hoặc đã bấm Thoát: không phải đóng cửa sổ
+const coBot = () => (P ? P.phien.some(p => p.running) : false) || !!(S && S.running);
+addEventListener('beforeunload', e => { if (!roi && coBot()) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('pagehide', () => { if (!roi) navigator.sendBeacon('/api/ui_dong', JSON.stringify({da_hoi: !!(navigator.userActivation && navigator.userActivation.hasBeenActive)})); });
 
 // ---------- nhiều gói, nhiều tài khoản ----------
 let P = null;
 const loiO = t => { $('oThem').style.display = 'block'; $('oMsg').textContent = t || ''; };
-const sangPhien = p => { location.href = `http://127.0.0.1:${p.cong}/#${p.running ? 'run' : 'prep'}`; };
+const sangPhien = p => { roi = true; location.href = `http://127.0.0.1:${p.cong}/#${p.running ? 'run' : 'prep'}`; };
 async function lenhO(viec, body) { let r; try { r = await api('phien/' + viec, body || {}); } catch (e) { r = {ok: false, message: 'Mất kết nối với Tool Bid.'}; }
   if (!r.ok) loiO(r.message); return r; }
 function renderO() {
@@ -744,7 +748,7 @@ async function loadHistory() {
 $('quitB').onclick = () => { const nChay = P ? P.phien.filter(p => p.running).length : S && S.running ? 1 : 0;
   $('quitMsg').textContent = nChay ? (nChay > 1 ? nChay + ' bot ĐANG CHẠY' : 'Bot ĐANG CHẠY') + '. Thoát sẽ dừng tất cả và đóng cửa sổ muasamcong của Tool Bid; bạn phải tự chào giá nếu phiên còn diễn ra.' : 'Cửa sổ muasamcong của Tool Bid cũng sẽ đóng.'; $('quitBox').style.display = 'block'; };
 $('quitNo').onclick = () => $('quitBox').style.display = 'none';
-$('quitYes').onclick = async () => { try { await api('quit', {}); } catch (e) {} document.body.innerHTML = '<div style="padding:40px;font:20px Archivo,sans-serif">Đã thoát Tool Bid. Bạn có thể đóng cửa sổ này.</div>'; setTimeout(() => window.close(), 800); };
+$('quitYes').onclick = async () => { roi = true; try { await api('quit', {}); } catch (e) {} document.body.innerHTML = '<div style="padding:40px;font:20px Archivo,sans-serif">Đã thoát Tool Bid. Bạn có thể đóng cửa sổ này.</div>'; setTimeout(() => window.close(), 800); };
 
 // ---------- vòng cập nhật ----------
 async function tick() {
